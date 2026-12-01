@@ -1,5 +1,8 @@
-import { useState } from "react";
-import { createTrip, fxRate, updateTrip } from "../../api/travel";
+import { useEffect, useState } from "react";
+import { listCategories } from "../../api/categories";
+import { listEventsBrief } from "../../api/events";
+import { createTrip, fxRate, travelEventMap, updateTrip } from "../../api/travel";
+import { isTravelEvent, tripRange } from "../../trips";
 import { CURRENCIES, CURRENCY_BY_COUNTRY, geocode } from "../../travelGeo";
 import { Check, Label, Modal, btnGhost, btnPrimary, btnSoft, errMsg, field } from "./ui";
 
@@ -26,7 +29,32 @@ export default function TripForm({ initial, onClose, onSaved }) {
     create_event: true,
     create_notebook: true,
     checklist: "auto",
+    link_event_id: null,
   }));
+  // 行事曆上已經有這趟（例如之前自己建的「澳門行」）→ 直接連過去，不重複建，原本連的記帳也算進來
+  const [evOptions, setEvOptions] = useState([]);
+  useEffect(() => {
+    if (isEdit) return;
+    Promise.all([listEventsBrief(), listCategories(), travelEventMap().catch(() => ({ events: {} }))])
+      .then(([evs, cats, map]) => {
+        const today = new Date().toISOString().slice(0, 10);
+        const taken = new Set(Object.keys(map.events || {}).map(Number));
+        const list = evs
+          .filter((e) => !e.is_task && !taken.has(e.id))
+          .map((e) => ({ e, range: tripRange(e), travel: isTravelEvent(e, cats) }))
+          .filter((x) => x.range[1] >= today && (x.travel || x.e.all_day || x.range[1] > x.range[0]))
+          .sort((a, b) => Number(b.travel) - Number(a.travel) || a.range[0].localeCompare(b.range[0]))
+          .slice(0, 40);
+        setEvOptions(list);
+      })
+      .catch(() => {});
+  }, [isEdit]);
+  function pickEvent(id) {
+    const x = evOptions.find((o) => o.e.id === Number(id));
+    if (!x) return set({ link_event_id: null });
+    const name = x.e.title.replace(/^[\p{Extended_Pictographic}\s]+/u, "").trim();
+    set({ link_event_id: x.e.id, name: f.name || name, start_date: x.range[0], end_date: x.range[1] });
+  }
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const [geo, setGeo] = useState(null); // 搜尋結果
   const [geoBusy, setGeoBusy] = useState(false);
@@ -105,6 +133,19 @@ export default function TripForm({ initial, onClose, onSaved }) {
         </>
       }
     >
+      {!isEdit && evOptions.length > 0 && (
+        <div className={`rounded-xl p-3 ring-1 ${f.link_event_id ? "bg-sky-50 ring-sky-200" : "bg-slate-50 ring-slate-100"}`}>
+          <Label>📅 行事曆上已經有這趟了？</Label>
+          <select value={f.link_event_id ?? ""} onChange={(e) => pickEvent(e.target.value)} className={field}>
+            <option value="">沒有，幫我建新的</option>
+            {evOptions.map(({ e, range, travel }) => (
+              <option key={e.id} value={e.id}>{travel ? "🧳 " : ""}{range[0].slice(5).replace("-", "/")}{range[1] !== range[0] ? `–${range[1].slice(5).replace("-", "/")}` : ""} {e.title}</option>
+            ))}
+          </select>
+          {f.link_event_id && <p className="mt-1 text-[11px] text-sky-700">會直接用這個行事曆行程（不重複建），原本連到它的記帳都會算進這趟的花費。</p>}
+        </div>
+      )}
+
       <div className="flex gap-2">
         <div>
           <Label>圖示</Label>
@@ -192,7 +233,7 @@ export default function TripForm({ initial, onClose, onSaved }) {
       <div className="space-y-1.5 rounded-xl bg-slate-50 p-3">
         <p className="text-xs font-bold text-slate-500">連動</p>
         <div className="flex flex-wrap gap-1.5">
-          {!isEdit && <Check checked={f.create_event} onChange={(v) => set({ create_event: v })}>📅 在行事曆建行程</Check>}
+          {!isEdit && !f.link_event_id && <Check checked={f.create_event} onChange={(v) => set({ create_event: v })}>📅 在行事曆建行程</Check>}
           {!isEdit && <Check checked={f.create_notebook} onChange={(v) => set({ create_notebook: v })}>📒 建一本記事本</Check>}
           <Check checked={f.sync_items} onChange={(v) => set({ sync_items: v })}>🗓️ 有時間的行程細項也排進行事曆</Check>
         </div>

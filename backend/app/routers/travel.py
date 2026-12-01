@@ -229,12 +229,13 @@ def sync_trip_event(session: Session, trip: Trip) -> None:
         if old_id:
             _move_txs(session, old_id, ev.id)
     else:
+        nb = trip.notebook_id or ev.notebook_id  # 旅程沒記事本時，不要把行程原本連的記事本清掉
         changed = (ev.title, ev.start_time, ev.end_time, ev.all_day, ev.notebook_id) != (
-            title, start_dt, end_dt, True, trip.notebook_id)
+            title, start_dt, end_dt, True, nb)
         if not changed:
             return
         ev.title, ev.start_time, ev.end_time, ev.all_day = title, start_dt, end_dt, True
-        ev.notebook_id = trip.notebook_id
+        ev.notebook_id = nb
         if not ev.category_id:
             ev.category_id = cat_id
         session.add(ev)
@@ -531,6 +532,7 @@ class TripIn(BaseModel):
     create_event: bool = True
     create_notebook: bool = False
     checklist: str = ""  # overseas / domestic / ""
+    link_event_id: Optional[int] = None  # 用行事曆上已經有的行程（不另外建，原本連過去的記帳直接算進來）
 
 
 def _apply_trip(trip: Trip, p: TripIn) -> None:
@@ -616,6 +618,18 @@ def _add_checks(session: Session, trip: Trip, rows: list[tuple[str, str]]) -> in
 @router.post("/trips", status_code=201)
 def create_trip(p: TripIn, session: Session = Depends(get_session)):
     trip = Trip(name=p.name or "")
+    linked = session.get(Event, p.link_event_id) if p.link_event_id else None
+    if p.link_event_id and not linked:
+        raise HTTPException(400, "找不到要連結的行事曆行程")
+    if linked and session.exec(select(Trip).where(Trip.event_id == linked.id)).first():
+        raise HTTPException(400, "這個行事曆行程已經連到另一趟旅程了")
+    if linked and not p.start_date:
+        # 沒填日期就用行事曆那個行程的日期（整天行程的結束是隔天 0 點）
+        end = linked.end_time
+        if linked.all_day or (end.hour == 0 and end.minute == 0 and end.date() > linked.start_time.date()):
+            end = end - timedelta(days=1)
+        p.start_date = linked.start_time.date().isoformat()
+        p.end_date = max(end.date(), linked.start_time.date()).isoformat()
     _apply_trip(trip, p)
     session.add(trip)
     session.flush()
@@ -623,15 +637,24 @@ def create_trip(p: TripIn, session: Session = Depends(get_session)):
     session.add(plan)
     session.flush()
     trip.active_plan_id = plan.id
-    if p.create_notebook:
+    if linked and linked.notebook_id and session.get(Notebook, linked.notebook_id):
+        trip.notebook_id = linked.notebook_id  # 行事曆那個行程已經連了記事本，就用那本
+    elif p.create_notebook:
         nb = Notebook(name=trip.name, emoji=trip.emoji or "🧳", category="旅遊")
         session.add(nb)
         session.flush()
         trip.notebook_id = nb.id
     if p.checklist in ("overseas", "domestic"):
         _add_checks(session, trip, checklist_template(p.checklist, trip.country))
+    if linked:
+        trip.event_id = linked.id
+        if not linked.category_id:
+            linked.category_id = travel_category_id(session)
+        if trip.notebook_id and not linked.notebook_id:
+            linked.notebook_id = trip.notebook_id
+        session.add(linked)
     session.add(trip)
-    if p.create_event:
+    if p.create_event or linked:
         sync_trip_event(session, trip)
     session.commit()
     session.refresh(trip)
