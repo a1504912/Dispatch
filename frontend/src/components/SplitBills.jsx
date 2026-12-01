@@ -489,10 +489,30 @@ function outstandingItems(who, bills, settlements, sign) {
     it.left -= use;
     minus -= use;
   }
-  const out = plus
-    .map((it) => ({ ...it, left: r2(it.left), partial: it.left < it.amount - 0.004 }))
-    .filter((it) => it.left >= 0.5);
-  return { items: out.reverse(), paid: r2(paid) }; // 新的在上面
+  const all = plus.map((it) => {
+    const left = r2(it.left);
+    const partial = it.left < it.amount - 0.004;
+    return { ...it, left, partial, status: left < 0.5 ? "paid" : partial ? "partial" : "unpaid", sign };
+  });
+  const out = all.filter((it) => it.left >= 0.5);
+  return { items: out.reverse(), all: all.reverse(), paid: r2(paid) }; // 新的在上面
+}
+
+function PersonChip({ active, onClick, label, sub, tone }) {
+  const color = tone === "in" ? "text-emerald-600" : tone === "out" ? "text-red-500" : "text-slate-400";
+  return (
+    <button onClick={onClick}
+      className={`shrink-0 rounded-xl px-3 py-1.5 text-left transition ${active ? "bg-slate-900 text-white shadow" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
+      <span className="block whitespace-nowrap text-sm font-bold">{label}</span>
+      <span className={`block whitespace-nowrap text-[11px] font-semibold ${active ? "text-slate-300" : color}`}>{sub}</span>
+    </button>
+  );
+}
+
+function StatusBadge({ status }) {
+  const [cls, label] =
+    status === "paid" ? ["bg-slate-100 text-slate-400", "已還"] : status === "partial" ? ["bg-amber-100 text-amber-700", "還一部分"] : ["bg-rose-50 text-rose-500", "未還"];
+  return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${cls}`}>{label}</span>;
 }
 
 /* ---------------- 主畫面 ---------------- */
@@ -505,8 +525,13 @@ export default function SplitBills({ expenseCats = [] }) {
   const [membersOpen, setMembersOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [settleFor, setSettleFor] = useState(null); // {id,name,emoji,net}
-  const [detailFor, setDetailFor] = useState(null); // 點欠款金額：展開這個人目前還欠的項目
-  const [picks, setPicks] = useState(() => new Set()); // 展開清單裡勾的分帳（要先還的）
+  const [picks, setPicks] = useState(() => new Set()); // 勾的分帳（要先還的）
+  // 篩選：看誰、看什麼、狀態、關鍵字、月份
+  const [person, setPerson] = useState("all");
+  const [view, setView] = useState("items"); // items 欠款項目 / pays 還款紀錄 / bills 分帳單
+  const [status, setStatus] = useState("open"); // open 未還清 / all 全部 / paid 已還清
+  const [q, setQ] = useState("");
+  const [month, setMonth] = useState("");
 
   function reload() {
     setLoading(true);
@@ -568,6 +593,59 @@ export default function SplitBills({ expenseCats = [] }) {
   const youOwe = oweList.reduce((sum, [, v]) => sum - v, 0);
   const whoText = (list) => list.map(([who, v]) => `${nameOf(who)} ${money(Math.abs(v))}`).join("、");
 
+  // 有往來的人（欠款大的排前面，結清的放後面）
+  const people = useMemo(() => {
+    const set = new Set();
+    for (const b of bills) {
+      if (b.payer !== "self") set.add(String(b.payer));
+      try {
+        JSON.parse(b.shares || "[]").forEach((x) => String(x.who) !== "self" && set.add(String(x.who)));
+      } catch {
+        /* 壞資料略過 */
+      }
+    }
+    settlements.forEach((x) => set.add(String(x.member_id)));
+    return [...set].sort((a, b) => Math.abs(Math.round(balances[b] || 0)) - Math.abs(Math.round(balances[a] || 0)));
+  }, [bills, settlements, balances]);
+  const netOf = (who) => Math.round(balances[who] || 0);
+  const itemsCache = useMemo(() => ({}), [bills, settlements]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 一個人的所有項目（他要給你的＋你要給他的），各自算出還了多少
+  function itemsOf(who) {
+    if (!itemsCache[who]) {
+      const a = outstandingItems(who, bills, settlements, 1).all;
+      const b = outstandingItems(who, bills, settlements, -1).all;
+      itemsCache[who] = [...a, ...b].filter((it) => !it.settlement || it.status !== "paid").sort((x, y) => y.date.localeCompare(x.date));
+    }
+    return itemsCache[who];
+  }
+  const kw = q.trim().toLowerCase();
+  const itemPass = (it) =>
+    (status === "all" || (status === "open" ? it.status !== "paid" : it.status === "paid")) &&
+    (!month || it.date.startsWith(month)) &&
+    (!kw || String(it.title || "").toLowerCase().includes(kw));
+  const months = useMemo(() => {
+    const set = new Set();
+    bills.forEach((b) => set.add(String(b.date).slice(0, 7)));
+    settlements.forEach((x) => set.add(String(x.date).slice(0, 7)));
+    return [...set].sort().reverse();
+  }, [bills, settlements]);
+  const paysShown = settlements.filter((x) => (person === "all" || String(x.member_id) === person) && (!month || String(x.date).startsWith(month)));
+  const billsShown = bills.filter((b) => {
+    if (month && !String(b.date).startsWith(month)) return false;
+    if (kw && !String(b.title || "").toLowerCase().includes(kw)) return false;
+    if (person === "all") return true;
+    if (String(b.payer) === person) return true;
+    try {
+      return JSON.parse(b.shares || "[]").some((x) => String(x.who) === person);
+    } catch {
+      return false;
+    }
+  });
+  function pickPerson(who) {
+    setPerson(who);
+    setPicks(new Set());
+  }
+
   async function handleDeleteBill(bill) {
     if (!window.confirm(`刪除分帳「${bill.title}」？`)) return;
     await deleteSplitBill(bill.id);
@@ -597,137 +675,180 @@ export default function SplitBills({ expenseCats = [] }) {
         </div>
       </div>
 
-      {/* 誰欠誰 */}
-      {Object.keys(balances).length > 0 && (
-        <div className="rounded-2xl bg-white ring-1 ring-slate-100 p-4 shadow-sm">
-          <p className="mb-3 text-sm font-black text-slate-700">結算</p>
-          <div className="space-y-2">
-            {[...owedList, ...oweList].map(([who, v]) => {
-              const isOpen = detailFor === who;
-              const detail = isOpen ? outstandingItems(who, bills, settlements, v > 0 ? 1 : -1) : null;
-              const canSettle = who !== "self" && members.some((m) => String(m.id) === who);
-              return (
-              <div key={who}>
-                <div className="flex items-center justify-between gap-2">
-                  <button onClick={() => { setDetailFor(isOpen ? null : who); setPicks(new Set()); }} className="text-left text-sm text-slate-700">{emojiOf(who)} {nameOf(who)}</button>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => { setDetailFor(isOpen ? null : who); setPicks(new Set()); }}
-                      title="看目前還欠哪些"
-                      className={`flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-sm font-bold transition hover:bg-slate-50 ${v > 0 ? "text-emerald-600" : "text-red-500"}`}
-                    >
-                      {v > 0 ? `欠你 ${money(v)}` : `你欠 ${money(-v)}`}
-                      <span className={`text-[10px] text-slate-400 transition ${isOpen ? "rotate-90" : ""}`}>▸</span>
-                    </button>
-                    {who !== "self" && members.some((m) => String(m.id) === who) && (
-                      <button
-                        onClick={() => setSettleFor({ id: Number(who), name: nameOf(who), emoji: emojiOf(who), net: v })}
-                        className="rounded-full bg-slate-800 px-3 py-1 text-xs font-bold text-white transition hover:bg-slate-700 active:scale-95"
-                      >
-                        {v > 0 ? "收款" : "還款"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {isOpen && (
-                  <div className="mb-1 mt-1.5 rounded-xl bg-slate-50 px-3 py-2">
-                    <p className="mb-1 text-[11px] font-bold text-slate-500">
-                      {v > 0 ? `${nameOf(who)} 目前還欠你的` : `你目前還欠 ${nameOf(who)} 的`}（{detail.items.length} 筆）
-                    </p>
-                    {detail.items.length === 0 ? (
-                      <p className="text-xs text-slate-400">找不到明細（可能是小數四捨五入的差額）</p>
-                    ) : (
-                      <ul className="space-y-1">
-                        {detail.items.map((it, i) => (
-                          <li key={i} className="flex items-center gap-2 text-xs">
-                            {canSettle && it.id != null ? (
-                              <input type="checkbox" checked={picks.has(it.id)} title="勾起來＝這次先還這筆"
-                                onChange={() => setPicks((p) => { const n = new Set(p); n.has(it.id) ? n.delete(it.id) : n.add(it.id); return n; })}
-                                className="h-3.5 w-3.5 shrink-0 accent-indigo-600" />
-                            ) : (
-                              <span className="w-3.5 shrink-0" />
-                            )}
-                            <span className="w-10 shrink-0 tabular-nums text-slate-400">{it.date.slice(5).replace("-", "/")}</span>
-                            <span className="min-w-0 flex-1 truncate text-slate-700">
-                              {it.title}
-                              {it.total != null && <span className="ml-1 text-slate-400">（總額 {money(it.total)}）</span>}
-                            </span>
-                            {it.partial && <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-700">已還一部分</span>}
-                            <b className={`shrink-0 tabular-nums ${v > 0 ? "text-emerald-700" : "text-red-500"}`}>{money(it.left)}</b>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {canSettle && picks.size > 0 && (() => {
-                      const sum = detail.items.filter((it) => picks.has(it.id)).reduce((x, it) => x + it.left, 0);
-                      return (
-                        <button
-                          onClick={() => setSettleFor({ id: Number(who), name: nameOf(who), emoji: emojiOf(who), net: v, preselect: [...picks] })}
-                          className="mt-2 w-full rounded-lg bg-indigo-600 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-700 active:scale-[.98]"
-                        >
-                          {v > 0 ? "收" : "還"}這 {picks.size} 筆 {money(sum)}
-                        </button>
-                      );
-                    })()}
-                    {detail.paid > 0 && (
-                      <p className="mt-1.5 border-t border-slate-200 pt-1 text-[11px] text-slate-400">
-                        已經{v > 0 ? "收" : "還"}過的 {money(detail.paid)}：有指定的扣那幾筆，其餘先抵最早的帳，上面是還沒抵完的。勾選後可以只{v > 0 ? "收" : "還"}特定幾筆。
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-              );
-            })}
-            {rounded.length === 0 && (
-              <p className="text-center text-sm text-slate-400">目前都結清了 🎉</p>
-            )}
-          </div>
+      {/* 人：點一個人只看他的 */}
+      {!loading && people.length > 0 && (
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <PersonChip active={person === "all"} onClick={() => pickPerson("all")} label="👥 全部" sub={`${people.length} 人`} />
+          {people.map((who) => {
+            const v = netOf(who);
+            return (
+              <PersonChip key={who} active={person === who} onClick={() => pickPerson(who)}
+                label={`${emojiOf(who)} ${nameOf(who)}`}
+                sub={v > 0 ? `欠你 ${money(v)}` : v < 0 ? `你欠 ${money(-v)}` : "結清 ✓"}
+                tone={v > 0 ? "in" : v < 0 ? "out" : "done"} />
+            );
+          })}
         </div>
       )}
 
-      {/* 還款紀錄 */}
-      {settlements.length > 0 && (
-        <div className="rounded-2xl bg-white ring-1 ring-slate-100 p-4 shadow-sm">
-          <p className="mb-2 text-sm font-black text-slate-700">還款紀錄</p>
-          <div className="space-y-1.5">
-            {settlements.map((s) => {
-              const m = members.find((x) => x.id === s.member_id);
-              const methodLabel = { income: "記收入", offset: "沖銷支出", expense: "記支出", none: "未記帳" }[s.method] || "";
-              return (
-                <div key={s.id} className="group flex items-center gap-2 text-sm">
-                  <span className="text-slate-500">{String(s.date).slice(5).replace("-", "/")}</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-700">
-                    {s.direction === "in" ? "收" : "付"} {m ? `${m.emoji} ${m.name}` : "成員"} {money(s.amount)}
-                    <span className="ml-1 text-xs text-slate-400">· {methodLabel}</span>
-                  </span>
-                  <button
-                    onClick={async () => {
-                      if (!window.confirm("撤銷這筆還款？（連同它建立的記帳也會刪除）")) return;
-                      await deleteSettlement(s.id);
-                      reload();
-                    }}
-                    className="shrink-0 rounded-md px-1 text-slate-300 opacity-0 transition hover:text-red-500 group-hover:opacity-100"
-                  >
-                    ✕
-                  </button>
-                </div>
-              );
-            })}
+      {/* 篩選列 */}
+      {!loading && (bills.length > 0 || settlements.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-2.5 shadow-sm ring-1 ring-slate-100">
+          <div className="flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold">
+            {[["items", "欠款項目"], ["pays", "還款紀錄"], ["bills", "分帳單"]].map(([k, l]) => (
+              <button key={k} onClick={() => setView(k)} className={`rounded-lg px-2.5 py-1 transition ${view === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{l}</button>
+            ))}
           </div>
+          {view === "items" && (
+            <div className="flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold">
+              {[["open", "未還清"], ["paid", "已還清"], ["all", "全部"]].map(([k, l]) => (
+                <button key={k} onClick={() => setStatus(k)} className={`rounded-lg px-2.5 py-1 transition ${status === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{l}</button>
+              ))}
+            </div>
+          )}
+          <select value={month} onChange={(e) => setMonth(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">
+            <option value="">全部月份</option>
+            {months.map((m) => <option key={m} value={m}>{m.replace("-", " 年 ")} 月</option>)}
+          </select>
+          {view !== "pays" && (
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 搜尋項目名稱" className="min-w-[8rem] flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none focus:border-indigo-400 focus:bg-white" />
+          )}
         </div>
       )}
 
-      {/* 分帳紀錄 */}
       {loading ? (
         <p className="py-12 text-center text-sm text-slate-400">載入中…</p>
-      ) : bills.length === 0 ? (
+      ) : bills.length === 0 && settlements.length === 0 ? (
         <p className="rounded-2xl bg-slate-50 py-12 text-center text-sm text-slate-400">
           還沒有分帳紀錄。先到「👥 成員」加人，再按「＋ 新增分帳」。
         </p>
+      ) : view === "items" ? (
+        <div className="space-y-3">
+          {(person === "all" ? people : [person]).map((who) => {
+            const v = netOf(who);
+            const rows = itemsOf(who).filter(itemPass);
+            if (person === "all" && rows.length === 0) return null;
+            const canSettle = who !== "self" && members.some((m) => String(m.id) === who);
+            const pickable = rows.filter((it) => it.id != null && it.status !== "paid" && it.sign > 0 === v > 0);
+            const picked = pickable.filter((it) => picks.has(`${who}:${it.id}`));
+            const shown = person === "all" ? rows.slice(0, 5) : rows;
+            const sumLeft = rows.reduce((x, it) => x + (it.sign > 0 ? it.left : -it.left), 0);
+            return (
+              <div key={who} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+                <div className="mb-2 flex items-center gap-2">
+                  <button onClick={() => pickPerson(who)} className="min-w-0 flex-1 text-left">
+                    <p className="font-black text-slate-800">{emojiOf(who)} {nameOf(who)}</p>
+                    <p className="text-xs text-slate-400">
+                      {status === "paid" ? `已還清 ${rows.length} 筆` : `${rows.length} 筆${status === "open" ? "未還清" : ""}`}
+                      {status !== "paid" && sumLeft !== 0 && `，合計 ${money(Math.abs(sumLeft))}`}
+                    </p>
+                  </button>
+                  <span className={`shrink-0 text-sm font-bold ${v > 0 ? "text-emerald-600" : v < 0 ? "text-red-500" : "text-slate-400"}`}>
+                    {v > 0 ? `欠你 ${money(v)}` : v < 0 ? `你欠 ${money(-v)}` : "結清"}
+                  </span>
+                  {canSettle && v !== 0 && (
+                    <button onClick={() => setSettleFor({ id: Number(who), name: nameOf(who), emoji: emojiOf(who), net: v })}
+                      className="shrink-0 rounded-full bg-slate-800 px-3 py-1 text-xs font-bold text-white transition hover:bg-slate-700 active:scale-95">
+                      {v > 0 ? "收款" : "還款"}
+                    </button>
+                  )}
+                </div>
+                {rows.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-slate-400">沒有符合的項目</p>
+                ) : (
+                  <div className="divide-y divide-slate-50 rounded-xl ring-1 ring-slate-100">
+                    {shown.map((it, i) => {
+                      const key = `${who}:${it.id}`;
+                      const canPick = canSettle && pickable.includes(it);
+                      return (
+                        <div key={i} className="flex items-center gap-2 px-2.5 py-2 text-sm">
+                          {canPick ? (
+                            <input type="checkbox" checked={picks.has(key)} title="勾起來＝這次收／還這筆"
+                              onChange={() => setPicks((p) => { const n = new Set(p); n.has(key) ? n.delete(key) : n.add(key); return n; })}
+                              className="h-4 w-4 shrink-0 accent-indigo-600" />
+                          ) : (
+                            <span className="w-4 shrink-0" />
+                          )}
+                          <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{it.date.slice(5).replace("-", "/")}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className={`block truncate ${it.status === "paid" ? "text-slate-400" : "text-slate-800"}`}>{it.title}</span>
+                            <span className="block truncate text-[11px] text-slate-400">
+                              {it.sign > 0 ? `${nameOf(who)} 要給你` : `你要給 ${nameOf(who)}`} {money(it.amount)}
+                              {it.total != null && `・整筆 ${money(it.total)}`}
+                            </span>
+                          </span>
+                          <StatusBadge status={it.status} />
+                          <b className={`w-16 shrink-0 text-right tabular-nums ${it.status === "paid" ? "text-slate-300 line-through" : it.sign > 0 ? "text-emerald-700" : "text-red-500"}`}>
+                            {money(it.status === "paid" ? it.amount : it.left)}
+                          </b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {person === "all" && rows.length > shown.length && (
+                  <button onClick={() => pickPerson(who)} className="mt-1.5 w-full rounded-lg py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50">看 {nameOf(who)} 全部 {rows.length} 筆 →</button>
+                )}
+                {picked.length > 0 && (
+                  <button
+                    onClick={() => setSettleFor({ id: Number(who), name: nameOf(who), emoji: emojiOf(who), net: v, preselect: picked.map((it) => it.id) })}
+                    className="mt-2 w-full rounded-lg bg-indigo-600 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 active:scale-[.98]">
+                    {v > 0 ? "收" : "還"}勾選的 {picked.length} 筆 {money(picked.reduce((x, it) => x + it.left, 0))}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {(person === "all" ? people : [person]).every((who) => itemsOf(who).filter(itemPass).length === 0) && person === "all" && (
+            <p className="rounded-2xl bg-slate-50 py-10 text-center text-sm text-slate-400">{status === "open" ? "目前都結清了 🎉" : "沒有符合的項目"}</p>
+          )}
+        </div>
+      ) : view === "pays" ? (
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+          <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
+            <span className="text-sm font-black text-slate-700">還款紀錄</span>
+            <span>
+              {paysShown.length} 筆・收 <b className="text-emerald-600">{money(paysShown.filter((x) => x.direction === "in").reduce((t, x) => t + x.amount, 0))}</b>
+              {paysShown.some((x) => x.direction !== "in") && <>・付 <b className="text-red-500">{money(paysShown.filter((x) => x.direction !== "in").reduce((t, x) => t + x.amount, 0))}</b></>}
+            </span>
+          </div>
+          {paysShown.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-400">沒有符合的還款</p>
+          ) : (
+            <div className="divide-y divide-slate-50">
+              {paysShown.map((st) => {
+                const methodLabel = { income: "記收入", offset: "沖銷支出", expense: "記支出", none: "未記帳" }[st.method] || "";
+                const ids = parseIds(st.bill_ids);
+                const titles = ids.map((id) => bills.find((b) => b.id === id)?.title).filter(Boolean);
+                return (
+                  <div key={st.id} className="group flex items-center gap-2 py-2 text-sm">
+                    <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{String(st.date).slice(5).replace("-", "/")}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-slate-700">{st.direction === "in" ? "收" : "付"} {emojiOf(String(st.member_id))} {nameOf(String(st.member_id))}</span>
+                      <span className="block truncate text-[11px] text-slate-400">{methodLabel}{titles.length > 0 && `・指定：${titles.join("、")}`}</span>
+                    </span>
+                    <b className={`shrink-0 tabular-nums ${st.direction === "in" ? "text-emerald-600" : "text-red-500"}`}>{money(st.amount)}</b>
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm("撤銷這筆還款？（連同它建立的記帳也會刪除）")) return;
+                        await deleteSettlement(st.id);
+                        reload();
+                      }}
+                      className="shrink-0 rounded-md px-1 text-slate-300 transition hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100"
+                      title="撤銷"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="space-y-2">
-          {bills.map((bill) => {
+          {billsShown.length === 0 && <p className="rounded-2xl bg-slate-50 py-10 text-center text-sm text-slate-400">沒有符合的分帳單</p>}
+          {billsShown.map((bill) => {
             let shares = [];
             try {
               shares = JSON.parse(bill.shares || "[]");
@@ -744,12 +865,12 @@ export default function SplitBills({ expenseCats = [] }) {
                     </p>
                   </div>
                   <span className="shrink-0 text-lg font-black text-slate-800">{money(bill.total)}</span>
-                  <button onClick={() => handleDeleteBill(bill)} className="shrink-0 rounded-md px-1 text-slate-300 opacity-0 transition hover:text-red-500 group-hover:opacity-100">✕</button>
+                  <button onClick={() => handleDeleteBill(bill)} className="shrink-0 rounded-md px-1 text-slate-300 transition hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100">✕</button>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {shares.map((s) => (
-                    <span key={s.who} className="rounded-full bg-slate-50 px-2.5 py-0.5 text-xs text-slate-500 ring-1 ring-slate-100">
-                      {emojiOf(String(s.who))} {nameOf(String(s.who))} {money(s.value)}
+                  {shares.map((x) => (
+                    <span key={x.who} className={`rounded-full px-2.5 py-0.5 text-xs ring-1 ${person !== "all" && String(x.who) === person ? "bg-indigo-50 text-indigo-700 ring-indigo-200" : "bg-slate-50 text-slate-500 ring-slate-100"}`}>
+                      {emojiOf(String(x.who))} {nameOf(String(x.who))} {money(x.value)}
                     </span>
                   ))}
                 </div>
