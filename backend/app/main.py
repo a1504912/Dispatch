@@ -45,6 +45,7 @@ from app.routers import (
     subtasks,
     system,
     transactions,
+    travel,
 )
 from app import scheduler
 
@@ -170,6 +171,7 @@ app.include_router(media.router)
 app.include_router(work.router)
 app.include_router(prefs.router)
 app.include_router(possessions.router)
+app.include_router(travel.router)
 
 
 @app.get("/api/health")

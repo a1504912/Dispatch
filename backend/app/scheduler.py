@@ -464,6 +464,65 @@ def _check_property_reminders(session: Session, now: datetime) -> None:
     push.send_to_all(session, {"title": title, "body": body, "url": "/property", "tag": f"prop-day:{today.isoformat()}"})
 
 
+def _check_travel_reminders(session: Session, now: datetime) -> None:
+    """旅遊：免費取消期限（前 3／1 天、當天）、出發前 7 天和前一天、旅途中每天早上的行程。"""
+    from app.models import Trip, TripCheck, TripItem, TripStay
+
+    today = now.date()
+    trips = {t.id: t for t in session.exec(select(Trip)).all() if t.status != "cancelled"}
+    if not trips:
+        return
+    msgs: list[tuple[str, str, str, str]] = []  # (tag, title, body, url)
+    if now.time() >= dtime(hour=9):
+        for s in session.exec(select(TripStay).where(TripStay.free_cancel == True)).all():  # noqa: E712
+            if s.trip_id not in trips or not s.cancel_deadline or s.status not in ("booked", "favorite", "backup"):
+                continue
+            left = (s.cancel_deadline - today).days
+            if left not in (3, 1, 0):
+                continue
+            when = "今天截止" if left == 0 else ("明天截止" if left == 1 else f"還有 {left} 天")
+            md = f"{s.cancel_deadline.month}/{s.cancel_deadline.day}"
+            msgs.append((f"trip-cancel:{s.id}:{s.cancel_deadline}:{left}", f"🏨 免費取消期限 {when}",
+                         f"{s.hotel}{f'（{s.room}）' if s.room else ''}｜{md} 前可免費取消，"
+                         + ("要改行程或退訂記得在期限前處理" if s.status == "booked" else "這是備案／首選，留不留記得在期限前決定"),
+                         f"/travel/{s.trip_id}?tab=stays"))
+        for t in trips.values():
+            if not t.start_date:
+                continue
+            left = (t.start_date - today).days
+            if left not in (7, 1):
+                continue
+            checks = session.exec(select(TripCheck).where(TripCheck.trip_id == t.id)).all()
+            undone = [c.title for c in checks if not c.done]
+            booked = session.exec(select(TripStay).where(TripStay.trip_id == t.id, TripStay.status == "booked")).first()
+            bits = [f"行前清單還有 {len(undone)} 項沒準備" if undone else "行前清單都準備好了 ✓"]
+            if not booked:
+                bits.append("住宿還沒標「已訂」")
+            when = "明天出發" if left == 1 else f"還有 {left} 天出發"
+            msgs.append((f"trip-depart:{t.id}:{t.start_date}:{left}", f"{t.emoji} {t.name} {when}！",
+                         "；".join(bits) + (f"\n例如：{'、'.join(undone[:3])}" if undone else ""), f"/travel/{t.id}?tab=checklist"))
+    if now.time() >= dtime(hour=8):
+        for t in trips.values():
+            if not t.start_date or not t.active_plan_id:
+                continue
+            end = t.end_date or t.start_date
+            if not (t.start_date <= today <= end):
+                continue
+            items = session.exec(select(TripItem).where(TripItem.trip_id == t.id, TripItem.plan_id == t.active_plan_id,
+                                                        TripItem.day == today, TripItem.parent_id.is_(None))).all()
+            if not items:
+                continue
+            items.sort(key=lambda i: (i.start_time or "99:99", i.sort))
+            n = (today - t.start_date).days + 1
+            body = "、".join(f"{i.start_time} {i.title}".strip() for i in items[:5]) + (f"…等 {len(items)} 項" if len(items) > 5 else "")
+            msgs.append((f"trip-day:{t.id}:{today}", f"📍 {t.name} 第 {n} 天", body, f"/travel/{t.id}?tab=itinerary"))
+    for tag, title, body, url in msgs:
+        if _already_sent(session, tag):
+            continue
+        _mark_sent(session, tag)
+        push.send_to_all(session, {"title": title, "body": body, "url": url, "tag": tag})
+
+
 def _tick() -> None:
     now = _now_local()
     with Session(engine) as session:
@@ -476,6 +535,7 @@ def _tick() -> None:
             _check_new_free_games(session, now)
             _check_usage_resets(session, now)
             _check_property_reminders(session, now)
+            _check_travel_reminders(session, now)
             if now.minute == 0:  # 每小時整點清一次舊標記
                 _prune(session)
         except Exception as exc:  # noqa: BLE001

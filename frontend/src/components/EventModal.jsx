@@ -161,7 +161,7 @@ function DateTimeField({ value, onChange, fieldClass }) {
   );
 }
 
-export default function EventModal({ open, onClose, onSaved, initial, agents = [], categories = [] }) {
+export default function EventModal({ open, onClose, onSaved, initial, agents = [], categories = [], tripId = null }) {
   const taskMode = Boolean(initial?.is_task); // 待辦事項模式：隱藏日期相關欄位
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -504,6 +504,16 @@ export default function EventModal({ open, onClose, onSaved, initial, agents = [
               : isEdit
                 ? "編輯行程"
                 : "新增行程"}
+            {tripId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/travel/${tripId}`)}
+                className="ml-2 rounded-full bg-sky-50 px-2.5 py-0.5 align-middle text-xs font-bold text-sky-700 ring-1 ring-sky-100 hover:bg-sky-100"
+                title="這是旅遊規劃建立的行程"
+              >
+                🧳 打開旅遊規劃
+              </button>
+            )}
           </h2>
           <button
             type="button"

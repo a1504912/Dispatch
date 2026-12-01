@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { listEventsBrief } from "../api/events";
 import { listCategories } from "../api/categories";
+import { travelEventMap } from "../api/travel";
+import { useNavigate } from "react-router-dom";
 import { isTravelEvent, tripRange } from "../trips";
 
 const money = (n) => (n < 0 ? "-$" : "$") + Math.abs(Math.round(n)).toLocaleString("en-US");
@@ -13,6 +15,7 @@ const costOf = (t) => (t.kind === "expense" ? Number(t.amount) || 0 : t.kind ===
 /** 行程花費：每趟行程（記帳時選了「所屬行程」的）花了多少、各分類多少、行前預訂 vs 旅途中 */
 export default function TripCosts({ txs = [], ledgerCats = [] }) {
   const [events, setEvents] = useState([]);
+  const [plan, setPlan] = useState({ events: {}, trips: [] }); // 旅遊規劃的旅程（有預算、可以跳過去）
   const [calCats, setCalCats] = useState([]);
   const [sel, setSel] = useState(null);
   const [openCat, setOpenCat] = useState(null);
@@ -20,6 +23,7 @@ export default function TripCosts({ txs = [], ledgerCats = [] }) {
 
   useEffect(() => {
     listEventsBrief().then(setEvents).catch(() => setEvents([]));
+    travelEventMap().then(setPlan).catch(() => {});
     listCategories().then(setCalCats).catch(() => setCalCats([]));
   }, []);
 
@@ -86,12 +90,13 @@ export default function TripCosts({ txs = [], ledgerCats = [] }) {
         )}
       </div>
 
-      {cur && <TripDetail trip={cur} emojiOf={emojiOf} openCat={openCat} setOpenCat={setOpenCat} />}
+      {cur && <TripDetail trip={cur} emojiOf={emojiOf} openCat={openCat} setOpenCat={setOpenCat} planTrip={plan.trips.find((t) => t.id === plan.events[String(cur.ev.id)])} />}
     </div>
   );
 }
 
-function TripDetail({ trip, emojiOf, openCat, setOpenCat }) {
+function TripDetail({ trip, emojiOf, openCat, setOpenCat, planTrip }) {
+  const navigate = useNavigate();
   const { ev, items, total, range } = trip;
   const [s, e] = range;
   const days = Math.round((new Date(e) - new Date(s)) / 86400000) + 1;
@@ -131,7 +136,17 @@ function TripDetail({ trip, emojiOf, openCat, setOpenCat }) {
       <div className="relative overflow-hidden rounded-3xl bg-slate-900 p-5 text-white shadow-lg">
         <p className="text-xs text-slate-400">{md(s)}{e !== s && `–${md(e)}`}（{days} 天）</p>
         <p className="mt-0.5 text-lg font-black">{ev.title}</p>
+        {planTrip && (
+          <button onClick={() => navigate(`/travel/${planTrip.id}?tab=budget`)} className="absolute right-4 top-4 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white hover:bg-white/25">
+            🧳 旅遊規劃 ›
+          </button>
+        )}
         <p className="mt-2 text-3xl font-black tracking-tight">{money(total)}</p>
+        {planTrip?.budget > 0 && (
+          <p className={`text-xs ${total > planTrip.budget ? "text-rose-300" : "text-slate-400"}`}>
+            預算 {money(planTrip.budget)}・{total > planTrip.budget ? `超出 ${money(total - planTrip.budget)}` : `還剩 ${money(planTrip.budget - total)}`}
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
           {[["before", "行前預訂"], ["during", "旅途中"], ["after", "回來後"]].map(([k, l]) => (
             <div key={k} className="rounded-xl bg-white/10 px-2 py-1.5">

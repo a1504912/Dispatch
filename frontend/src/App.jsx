@@ -6,6 +6,7 @@ import Ledger from "./pages/Ledger.jsx";
 import Health from "./pages/Health.jsx";
 import Invest from "./pages/Invest.jsx";
 import Property from "./pages/Property.jsx";
+import Travel from "./pages/Travel.jsx";
 import MediaPosts from "./pages/MediaPosts.jsx";
 import MediaPillars from "./pages/MediaPillars.jsx";
 import MediaAnalytics from "./pages/MediaAnalytics.jsx";
@@ -31,6 +32,8 @@ export default function App() {
         <Route path="/health" element={<Health />} />
         <Route path="/invest" element={<Invest />} />
         <Route path="/property" element={<Property />} />
+        <Route path="/travel" element={<Travel />} />
+        <Route path="/travel/:id" element={<Travel />} />
         <Route path="/media" element={<Navigate to="/media/posts" replace />} />
         <Route path="/media/posts" element={<MediaPosts />} />
         <Route path="/media/pillars" element={<MediaPillars />} />

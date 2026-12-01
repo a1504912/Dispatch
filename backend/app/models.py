@@ -536,6 +536,153 @@ class QuickEntry(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+# ---------- 旅遊規劃 ----------
+class Trip(SQLModel, table=True):
+    """一趟旅程。有日期時會在行事曆建一個整天行程（分類「旅遊」），記帳選這個行程就算進這趟的花費。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    destination: str = ""  # 目的地（例：澳門）
+    emoji: str = "🧳"
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    status: str = "planning"  # planning 規劃中 / ready 準備好了 / done 已結束 / cancelled 取消
+    budget: Optional[float] = None  # 總預算（台幣）
+    budget_split: str = "{}"  # 各分類預算（台幣）{"交通": 8000, "住宿": 12000, ...}
+    currency: str = "TWD"  # 當地幣別
+    fx_rate: Optional[float] = None  # 1 單位當地幣 = 幾台幣
+    travelers: int = 1
+    lat: Optional[float] = None  # 目的地座標（天氣、地圖）
+    lon: Optional[float] = None
+    country: str = ""  # 國家代碼（MO、JP…）
+    event_id: Optional[int] = None  # 行事曆上的整天行程
+    notebook_id: Optional[int] = None  # 對應的記事本（放訂房確認、截圖）
+    sync_items: bool = False  # 有時間的行程細項也排進行事曆
+    active_plan_id: Optional[int] = None  # 主方案
+    note: str = ""
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripPlan(SQLModel, table=True):
+    """行程方案（Plan A、Plan B 雨天版…）：同一趟旅程可以排好幾套，隨時切換主方案、並排比較。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    name: str = "Plan A"
+    note: str = ""
+    sort: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripItem(SQLModel, table=True):
+    """行程細項：某個方案某一天的一個安排。parent_id 有值＝那一項的備案（雨天、客滿、太累時改去）。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    plan_id: int = Field(index=True)
+    day: Optional[date] = None  # 空＝還沒排日期
+    start_time: str = ""  # HH:MM
+    end_time: str = ""
+    title: str
+    kind: str = "spot"  # spot 景點 / food 美食 / shopping 購物 / activity 活動 / transport 交通 / hotel 住宿 / other
+    place_id: Optional[int] = None
+    parent_id: Optional[int] = None
+    backup_reason: str = ""  # 備案原因：雨天、客滿…
+    cost: Optional[float] = None  # 預估花費
+    cost_local: bool = False  # True＝金額是當地幣
+    booked: bool = False  # 已預約／已買票
+    done: bool = False
+    url: str = ""
+    address: str = ""
+    note: str = ""
+    sort: int = 0
+    event_id: Optional[int] = None  # 同步到行事曆的行程
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripPlace(SQLModel, table=True):
+    """想去的地方（景點、美食、購物…）：可以篩選、排進行程。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    name: str
+    kind: str = "spot"
+    area: str = ""  # 區域（氹仔、澳門半島…）
+    tags: str = "[]"  # ["室內", "夜景", ...]
+    priority: int = 2  # 1 一定要去 / 2 想去 / 3 有空再去
+    status: str = "want"  # want 想去 / planned 已排入 / visited 去過了 / skip 不去了
+    est_cost: Optional[float] = None
+    cost_local: bool = False
+    duration_min: Optional[int] = None  # 建議停留（分鐘）
+    open_hours: str = ""
+    indoor: bool = False  # 室內（雨天備案用）
+    rating: Optional[float] = None  # 網路評分
+    url: str = ""
+    address: str = ""
+    note: str = ""
+    sort: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripStay(SQLModel, table=True):
+    """住宿比較：一個候選（飯店＋房型）。可設首選／備案（Plan B）／已訂／淘汰。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    hotel: str
+    room: str = ""  # 房型
+    area: str = ""
+    platform: str = ""  # Agoda、Booking、官網…
+    check_in: Optional[date] = None
+    check_out: Optional[date] = None
+    price_total: Optional[float] = None  # 總價
+    price_local: bool = False  # True＝金額是當地幣
+    beds: str = ""  # 床型
+    size: Optional[float] = None  # 坪數／平方公尺
+    capacity: Optional[int] = None  # 可住幾人
+    breakfast: bool = False
+    free_cancel: bool = False
+    cancel_deadline: Optional[date] = None  # 免費取消期限
+    pay_at_hotel: bool = False  # 到店付款
+    rating: Optional[float] = None  # 評分（10 分制）
+    distance: str = ""  # 交通（離景點、步行幾分鐘）
+    url: str = ""
+    pros: str = ""
+    cons: str = ""
+    note: str = ""
+    status: str = "candidate"  # candidate 候選 / favorite 首選 / backup 備案 / booked 已訂 / rejected 淘汰
+    tx_id: Optional[int] = None  # 已記帳的那一筆
+    sort: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripCheck(SQLModel, table=True):
+    """行前清單：證件、行李、出發前待辦。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    title: str
+    section: str = "其他"  # 證件、金錢、電子、衣物…
+    done: bool = False
+    sort: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class TripFile(SQLModel, table=True):
+    """旅程的檔案：機票、訂房確認、房型照片、景點照片…（存硬碟 data/travel/）。owner：trip / stay / place。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    owner: str = "trip"
+    owner_id: Optional[int] = None
+    path: str
+    name: str = ""
+    mime: str = ""
+    size: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 # ---------- 行程存檔時順便算列表摘要 ----------
 def event_media_summary(ev) -> tuple[int, int, str | None]:
     import json as _json

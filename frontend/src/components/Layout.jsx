@@ -124,6 +124,14 @@ function HeartIcon({ className }) {
   );
 }
 
+function MapIcon({ className }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498 4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 0 0-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0Z" />
+    </svg>
+  );
+}
+
 function TagIcon({ className }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" strokeWidth="1.8" stroke="currentColor">
@@ -275,6 +283,8 @@ const navItems = [
       { to: "/invest", label: "投資", icon: ChartIcon },
       { to: "/health", label: "健康", icon: HeartIcon },
       { to: "/property", label: "身家財產", icon: ShieldIcon },
+      // 旅遊規劃要後端（行事曆、記帳連動、AI），離線模式不顯示
+      ...(NO_BACKEND ? [] : [{ to: "/travel", label: "旅遊", icon: MapIcon }]),
     ],
   },
   // 新聞、免費遊戲、比價收進「情報站」群組；自媒體、AI 員工需要後端，離線/雲端同步模式隱藏

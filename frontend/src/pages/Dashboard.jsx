@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
@@ -20,6 +20,7 @@ import DayTimeline from "../components/DayTimeline.jsx";
 import { getWeatherLoc, setWeatherLoc, getWeekForecast } from "../api/weather";
 import { useHolidays } from "../api/holidays";
 import { coversDay } from "../eventSpan";
+import { travelEventMap } from "../api/travel";
 
 // 手機上行事曆改用精簡設定（預設日檢視、短標題）
 const IS_MOBILE = typeof window !== "undefined" && window.innerWidth < 768;
@@ -315,6 +316,15 @@ export default function Dashboard() {
     setWeatherLocState(loc);
   }
 
+  // 旅遊規劃：行事曆行程 → 旅程（編輯視窗顯示「打開旅遊規劃」）、最近一趟旅程的倒數
+  const navigate = useNavigate();
+  const [travel, setTravel] = useState({ events: {}, trips: [] });
+  useEffect(() => {
+    if (!NO_BACKEND) travelEventMap().then(setTravel).catch(() => {});
+  }, []);
+  const nextTrip = travel.trips
+    .filter((t) => t.countdown.phase === "ongoing" || (t.countdown.phase === "upcoming" && t.countdown.days <= 45))
+    .sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""))[0];
   const aiDoneRef = useRef(null); // AI 排程「完整編輯」存好後要做的事
   function openNewEvent(initial = null) {
     // 新增（不是編輯）時，分類篩選只選了一個分類 → 預設帶這個分類
@@ -588,6 +598,29 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {nextTrip && (
+        <button
+          onClick={() => navigate(`/travel/${nextTrip.id}`)}
+          className="flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-violet-600 px-4 py-3 text-left text-white shadow-md shadow-indigo-100 transition hover:brightness-110"
+        >
+          <span className="text-3xl">{nextTrip.emoji}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-black">{nextTrip.name}</span>
+            <span className="block truncate text-xs text-white/85">
+              {nextTrip.destination && `${nextTrip.destination}・`}
+              {nextTrip.start_date && `${Number(nextTrip.start_date.slice(5, 7))}/${Number(nextTrip.start_date.slice(8, 10))}–${Number((nextTrip.end_date || nextTrip.start_date).slice(5, 7))}/${Number((nextTrip.end_date || nextTrip.start_date).slice(8, 10))}`}
+            </span>
+          </span>
+          <span className="shrink-0 text-right">
+            <span className="block text-2xl font-black leading-none">
+              {nextTrip.countdown.phase === "ongoing" ? `第 ${nextTrip.countdown.days} 天` : nextTrip.countdown.days === 0 ? "今天！" : nextTrip.countdown.days}
+            </span>
+            <span className="text-[11px] text-white/85">{nextTrip.countdown.phase === "ongoing" ? "旅途中" : nextTrip.countdown.days === 0 ? "出發" : "天後出發"}</span>
+          </span>
+          <span className="shrink-0 text-white/70">›</span>
+        </button>
+      )}
 
       {/* 統計卡 */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -926,6 +959,7 @@ export default function Dashboard() {
       <EventModal
         open={eventModalOpen}
         initial={editingEvent}
+        tripId={editingEvent?.id ? travel.events[String(editingEvent.id)] || null : null}
         agents={agents}
         categories={categories}
         onClose={() => {
