@@ -70,7 +70,7 @@ def _iso(v):
 def list_events_brief(session: Session = Depends(get_session)):
     """選單用（記帳的「所屬行程」、AI 排程的「加到既有行程」）：只要標題和時間。"""
     rows = session.exec(
-        select(Event.id, Event.title, Event.start_time, Event.end_time, Event.all_day, Event.is_task, Event.completed)
+        select(Event.id, Event.title, Event.start_time, Event.end_time, Event.all_day, Event.is_task, Event.completed, Event.category_id)
     ).all()
     return [dict(r._mapping) for r in rows]
 

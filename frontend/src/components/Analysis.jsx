@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import TripCosts from "./TripCosts.jsx";
 
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 const kfmt = (n) => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : `${Math.round(n)}`);
@@ -45,6 +46,21 @@ function Donut({ segments, total, centerLabel }) {
 }
 
 export default function Analysis({ monthTxs = [], txs = [], categories = [], monthLabel, offset = 0, setOffset }) {
+  const [mode, setMode] = useState(() => {
+    try {
+      return localStorage.getItem("dispatch.analysisMode") || "month";
+    } catch {
+      return "month";
+    }
+  }); // month 月份分析 / trip 行程花費
+  const pickMode = (m) => {
+    setMode(m);
+    try {
+      localStorage.setItem("dispatch.analysisMode", m);
+    } catch {
+      /* 無痕模式 */
+    }
+  };
   const [kind, setKind] = useState("expense"); // 圓環看支出 or 收入
   const [drill, setDrill] = useState(null); // 點某分類看明細
   const emojiOf = (name) =>
@@ -89,8 +105,25 @@ export default function Analysis({ monthTxs = [], txs = [], categories = [], mon
   const navBtn = "flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700";
   const kindTint = kind === "income" ? "text-emerald-600" : "text-rose-600";
 
+  const modeTabs = (
+    <div className="flex rounded-xl bg-slate-100 p-0.5 text-sm font-semibold">
+      {[["month", "📅 月份分析"], ["trip", "🧳 行程花費"]].map(([k, l]) => (
+        <button key={k} onClick={() => pickMode(k)} className={`flex-1 rounded-lg px-3 py-1.5 transition ${mode === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{l}</button>
+      ))}
+    </div>
+  );
+  if (mode === "trip") {
+    return (
+      <div className="space-y-4">
+        {modeTabs}
+        <TripCosts txs={txs} ledgerCats={categories} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
+      {modeTabs}
       {/* 月份切換 + 支出/收入切換 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">

@@ -4,6 +4,8 @@ import { createTransaction, updateTransaction } from "../api/ledger";
 import { listMembers, createMember } from "../api/members";
 import { createSplitBill } from "../api/splitbills";
 import { listEventsBrief } from "../api/events";
+import { listCategories } from "../api/categories";
+import { isTravelEvent, travelEventOn, tripRange } from "../trips";
 import { listAccounts } from "../api/accounts";
 import { listInvoices, invoiceLink } from "../api/invoices";
 import { NO_BACKEND } from "../localMode";
@@ -68,6 +70,9 @@ export default function TransactionModal({ open, initial, categories = [], txs =
   const [saving, setSaving] = useState(false);
   const [members, setMembers] = useState([]);
   const [events, setEvents] = useState([]);
+  const [calCats, setCalCats] = useState([]); // 行事曆分類（判斷哪些行程是「旅遊」）
+  const [eventTouched, setEventTouched] = useState(false); // 自己選過行程就不再自動帶
+  const [autoTrip, setAutoTrip] = useState(null); // 自動帶入的旅遊行程
   const [accounts, setAccounts] = useState([]);
   const [splitOn, setSplitOn] = useState(false);
   const [method, setMethod] = useState("equal");
@@ -115,6 +120,9 @@ export default function TransactionModal({ open, initial, categories = [], txs =
     listEventsBrief()
       .then((evs) => setEvents(evs.filter((e) => !e.is_task).sort((a, b) => String(b.start_time).localeCompare(String(a.start_time)))))
       .catch(() => setEvents([]));
+    listCategories().then(setCalCats).catch(() => setCalCats([]));
+    setEventTouched(Boolean(initial?.event_id) || Boolean(initial?.id));
+    setAutoTrip(null);
     // 載入發票（給「這筆對應哪張發票」用），並預選已綁定的
     setLinkInv("");
     if (!NO_BACKEND) {
@@ -127,6 +135,16 @@ export default function TransactionModal({ open, initial, categories = [], txs =
         .catch(() => setInvoices([]));
     }
   }, [open, initial]);
+
+  // 日期落在「旅遊」分類的行程期間 → 所屬行程自動選那趟（自己改過就不動）
+  useEffect(() => {
+    if (!open || !form || eventTouched || !events.length || !calCats.length) return;
+    const trip = travelEventOn(form.date, events, calCats);
+    setAutoTrip(trip);
+    const want = trip ? trip.id : null;
+    if ((form.event_id ?? null) !== want) setForm((f) => (f ? { ...f, event_id: want } : f));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, form?.date, events, calCats, eventTouched]);
 
   useEffect(() => {
     // 預設只勾「你」，其他人不勾（保留已勾的，新加的人預設不勾）
@@ -580,12 +598,35 @@ export default function TransactionModal({ open, initial, categories = [], txs =
           {/* 連結行程 */}
           <div>
             <p className="mb-1 text-xs font-bold text-slate-500">所屬行程（選填）</p>
-            <select value={form.event_id ?? ""} onChange={(e) => setForm({ ...form, event_id: e.target.value ? Number(e.target.value) : null })} className={`${field} w-full`}>
+            <select value={form.event_id ?? ""} onChange={(e) => { setEventTouched(true); setAutoTrip(null); setForm({ ...form, event_id: e.target.value ? Number(e.target.value) : null }); }} className={`${field} w-full`}>
               <option value="">✈️ 不連結</option>
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>{String(ev.start_time).slice(5, 10)} {ev.title}</option>
-              ))}
+              {(() => {
+                // 旅遊行程（最近 60 天～之後）放最上面，行前預訂也好找
+                const from = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+                const trips = events.filter((ev) => isTravelEvent(ev, calCats) && tripRange(ev)[1] >= from).sort((a, b) => String(a.start_time).localeCompare(String(b.start_time)));
+                const label = (ev) => {
+                  const [s, e] = tripRange(ev);
+                  return `${s.slice(5).replace("-", "/")}${e !== s ? `–${e.slice(5).replace("-", "/")}` : ""} ${ev.title}`;
+                };
+                return (
+                  <>
+                    {trips.length > 0 && (
+                      <optgroup label="🧳 旅遊行程">
+                        {trips.map((ev) => <option key={`t${ev.id}`} value={ev.id}>{label(ev)}</option>)}
+                      </optgroup>
+                    )}
+                    <optgroup label="全部行程">
+                      {events.filter((ev) => !trips.includes(ev)).map((ev) => (
+                        <option key={ev.id} value={ev.id}>{String(ev.start_time).slice(5, 10)} {ev.title}</option>
+                      ))}
+                    </optgroup>
+                  </>
+                );
+              })()}
             </select>
+            {autoTrip && form.event_id === autoTrip.id && (
+              <p className="mt-1 text-[11px] text-emerald-600">🧳 這天在「{autoTrip.title}」期間，已自動帶入（可改）</p>
+            )}
           </div>
         </div>
 
