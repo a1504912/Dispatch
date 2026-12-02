@@ -15,6 +15,7 @@ import {
   updatePlan,
 } from "../../api/travel";
 import { weatherIcon } from "../../api/weather";
+import TripMap from "./TripMap.jsx";
 import { dayRouteUrl, mapSearchUrl, tripDays, tripWeather } from "../../travelGeo";
 import {
   AIBusy,
@@ -383,6 +384,7 @@ export default function Itinerary({ trip, onChange, goTab }) {
   const [picker, setPicker] = useState(null); // {day} 或 {parent}
   const [aiOpen, setAiOpen] = useState(false);
   const [compare, setCompare] = useState(false);
+  const [showMap, setShowMap] = useState(false); // 路線圖
   const [aiDone, setAiDone] = useState(null);
   const [weather, setWeather] = useState(null);
   const days = tripDays(trip);
@@ -453,8 +455,9 @@ export default function Itinerary({ trip, onChange, goTab }) {
           <button onClick={() => newPlan(false)} className="rounded-xl px-2.5 py-1.5 text-sm text-slate-400 hover:bg-slate-50">＋ 空白方案</button>
           <div className="flex-1" />
           {trip.plans.length > 1 && (
-            <button onClick={() => setCompare((v) => !v)} className={`rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ${compare ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>⚖️ 並排比較</button>
+            <button onClick={() => { setCompare((v) => !v); setShowMap(false); }} className={`rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ${compare ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>⚖️ 並排比較</button>
           )}
+          <button onClick={() => { setShowMap((v) => !v); setCompare(false); }} className={`rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ${showMap ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>🗺 路線圖</button>
           <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3 py-1.5 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 排行程</button>
         </div>
         {plan && (
@@ -480,8 +483,9 @@ export default function Itinerary({ trip, onChange, goTab }) {
       </div>
 
       {compare && <Compare trip={trip} days={days} />}
+      {showMap && plan && <TripMap trip={trip} onChange={onChange} planId={plan.id} mode="itinerary" />}
 
-      {!compare &&
+      {!compare && !showMap &&
         dayList.map((d, di) => {
           const list = mains.filter((i) => (i.day || "") === d).sort(sortItems);
           if (!d && list.length === 0) return null;
@@ -526,7 +530,7 @@ export default function Itinerary({ trip, onChange, goTab }) {
             </div>
           );
         })}
-      {!compare && days.length === 0 && (
+      {!compare && !showMap && days.length === 0 && (
         <div className={`${card} text-center text-sm text-slate-500`}>
           旅程還沒設定日期，行程先放在「還沒排日期」；設好日期就能一天一天排。
           <div className="mt-2 flex justify-center gap-2">

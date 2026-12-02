@@ -318,6 +318,7 @@ def _item_out(it: TripItem) -> dict:
         "title": it.title, "kind": it.kind, "place_id": it.place_id, "parent_id": it.parent_id,
         "backup_reason": it.backup_reason, "cost": it.cost, "cost_local": it.cost_local, "booked": it.booked,
         "done": it.done, "url": it.url, "address": it.address, "note": it.note, "sort": it.sort, "event_id": it.event_id,
+        "lat": it.lat, "lon": it.lon,
     }
 
 
@@ -326,7 +327,7 @@ def _place_out(p: TripPlace, photos: list[TripFile]) -> dict:
         "id": p.id, "name": p.name, "kind": p.kind, "area": p.area, "tags": _loads(p.tags, []), "priority": p.priority,
         "status": p.status, "est_cost": p.est_cost, "cost_local": p.cost_local, "duration_min": p.duration_min,
         "open_hours": p.open_hours, "indoor": p.indoor, "rating": p.rating, "url": p.url, "address": p.address,
-        "note": p.note, "sort": p.sort, "photos": [_file_out(f) for f in photos],
+        "note": p.note, "sort": p.sort, "photos": [_file_out(f) for f in photos], "lat": p.lat, "lon": p.lon,
     }
 
 
@@ -342,6 +343,7 @@ def _stay_out(trip: Trip, s: TripStay, photos: list[TripFile]) -> dict:
         "free_cancel": s.free_cancel, "cancel_deadline": _iso(s.cancel_deadline), "pay_at_hotel": s.pay_at_hotel,
         "rating": s.rating, "distance": s.distance, "url": s.url, "pros": s.pros, "cons": s.cons, "note": s.note,
         "status": s.status, "tx_id": s.tx_id, "sort": s.sort, "photos": [_file_out(f) for f in photos],
+        "lat": s.lat, "lon": s.lon,
     }
 
 
@@ -751,7 +753,7 @@ def create_plan(trip_id: int, p: PlanIn, session: Session = Depends(get_session)
         for it in sorted(src, key=lambda x: (x.parent_id is not None, x.id)):  # 先複製主項目，再複製備案
             new = TripItem(**{k: getattr(it, k) for k in (
                 "trip_id", "day", "start_time", "end_time", "title", "kind", "place_id", "backup_reason", "cost",
-                "cost_local", "booked", "done", "url", "address", "note", "sort")})
+                "cost_local", "booked", "done", "url", "address", "note", "sort", "lat", "lon")})
             new.plan_id = plan.id
             new.parent_id = id_map.get(it.parent_id) if it.parent_id else None
             session.add(new)
@@ -838,6 +840,8 @@ def _apply_item(session: Session, trip: Trip, it: TripItem, p: ItemIn) -> None:
     plan = session.get(TripPlan, plan_id) if plan_id else None
     if not plan or plan.trip_id != trip.id:
         raise HTTPException(400, "方案不對")
+    if (it.address, it.title, it.place_id) != (p.address.strip()[:200], title[:120], p.place_id):
+        it.lat = it.lon = None  # 地址、名稱換了，座標要重查
     it.plan_id = plan.id
     it.title = title[:120]
     it.kind = p.kind if p.kind in KINDS else "other"
@@ -1038,6 +1042,8 @@ def _apply_place(p: TripPlace, d: PlaceIn) -> None:
     name = d.name.strip()
     if not name:
         raise HTTPException(400, "請輸入名稱")
+    if (p.name, p.address) != (name[:120], d.address.strip()[:200]):
+        p.lat = p.lon = None
     p.name = name[:120]
     p.kind = d.kind if d.kind in KINDS else "other"
     p.area = d.area.strip()[:40]
@@ -1158,6 +1164,8 @@ def _apply_stay(s: TripStay, d: StayIn) -> None:
     hotel = d.hotel.strip()
     if not hotel:
         raise HTTPException(400, "請輸入飯店名稱")
+    if s.hotel != hotel[:120]:
+        s.lat = s.lon = None
     s.hotel = hotel[:120]
     s.room = d.room.strip()[:120]
     s.area = d.area.strip()[:40]
@@ -1944,3 +1952,105 @@ def ai_advice(trip_id: int, d: AdviceIn, session: Session = Depends(get_session)
         return {"answer": _ask(provider, full).strip()}
 
     return _start_job("advice", work)
+
+
+
+# ---------- 地圖：地址 → 座標（OpenStreetMap Nominatim，免費、每秒最多 1 次） ----------
+
+_GEO_CACHE: dict[str, Optional[tuple[float, float]]] = {}
+
+
+def _nominatim(q: str, trip: Trip) -> Optional[tuple[float, float]]:
+    key = f"{trip.country}|{q}"
+    if key in _GEO_CACHE:
+        return _GEO_CACHE[key]
+    params = {"q": q, "format": "jsonv2", "limit": 1, "accept-language": "zh-TW,zh,en"}
+    if trip.country:
+        params["countrycodes"] = trip.country.lower()
+    if trip.lat is not None and trip.lon is not None:  # 偏好目的地附近
+        params["viewbox"] = f"{trip.lon - 0.6},{trip.lat + 0.6},{trip.lon + 0.6},{trip.lat - 0.6}"
+    time.sleep(1.1)  # Nominatim 規定每秒最多一次
+    try:
+        r = httpx.get("https://nominatim.openstreetmap.org/search", params=params, timeout=15.0,
+                      headers={"User-Agent": "Dispatch-travel-planner/1.0"})
+        r.raise_for_status()
+        rows = r.json()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"查座標失敗（主機連不到地圖服務？）：{exc}") from exc
+    hit = (float(rows[0]["lat"]), float(rows[0]["lon"])) if rows else None
+    _GEO_CACHE[key] = hit
+    return hit
+
+
+def _locate(trip: Trip, name: str, address: str) -> Optional[tuple[float, float]]:
+    """先用地址，查不到再用「名稱 目的地」、名稱。"""
+    tries = [x for x in [address.strip(), f"{name} {trip.destination}".strip(), name.strip()] if x]
+    seen = set()
+    for q in tries:
+        if q in seen:
+            continue
+        seen.add(q)
+        hit = _nominatim(q, trip)
+        if hit:
+            return hit
+    return None
+
+
+@router.post("/trips/{trip_id}/geocode")
+def geocode_trip(trip_id: int, session: Session = Depends(get_session)):
+    """把還沒有座標的地點、行程、住宿（已訂／首選／備案）查出座標。背景跑，前端輪詢。"""
+    _get_trip(session, trip_id)
+
+    def work():
+        from app.database import engine
+
+        found, failed = 0, []
+        with Session(engine) as s2:
+            trip = s2.get(Trip, trip_id)
+            places = {p.id: p for p in _all(s2, TripPlace, trip.id)}
+            todo = [("place", p, p.name, p.address) for p in places.values() if p.lat is None and p.status != "skip"]
+            todo += [("stay", st, st.hotel, "") for st in _all(s2, TripStay, trip.id)
+                     if st.lat is None and st.status in ("booked", "favorite", "backup")]
+            for it in _all(s2, TripItem, trip.id):
+                if it.lat is not None or it.kind == "transport":
+                    continue
+                if it.place_id and it.place_id in places:
+                    continue  # 用地點的座標
+                todo.append(("item", it, it.title, it.address))
+            for _kind, obj, name, address in todo[:80]:
+                hit = _locate(trip, name, address)
+                if hit:
+                    obj.lat, obj.lon = hit
+                    s2.add(obj)
+                    s2.commit()
+                    found += 1
+                else:
+                    failed.append(name)
+        return {"found": found, "failed": list(dict.fromkeys(failed)), "total": len(todo)}
+
+    return _start_job("geocode", work)
+
+
+class CoordsIn(BaseModel):
+    kind: str  # place / item / stay
+    id: int
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+
+
+@router.put("/trips/{trip_id}/coords")
+def set_coords(trip_id: int, d: CoordsIn, session: Session = Depends(get_session)):
+    """在地圖上拖曳、點一下修正位置（lat/lon 給 null＝清掉重查）。"""
+    trip = _get_trip(session, trip_id)
+    model = {"place": TripPlace, "item": TripItem, "stay": TripStay}.get(d.kind)
+    if not model:
+        raise HTTPException(400, "kind 不對")
+    o = session.get(model, d.id)
+    if not o or o.trip_id != trip.id:
+        raise HTTPException(404, "找不到")
+    if d.lat is not None and not (-90 <= d.lat <= 90 and -180 <= d.lon <= 180):
+        raise HTTPException(400, "座標不對")
+    o.lat, o.lon = d.lat, d.lon
+    session.add(o)
+    session.commit()
+    return _detail(session, trip)

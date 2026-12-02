@@ -189,3 +189,16 @@ body {
     font-size: 9px;
   }
 }
+
+/* Leaflet 地圖：Tailwind 的 img max-width 會讓地圖磚塊錯位 */
+.leaflet-container img.leaflet-tile,
+.leaflet-container img.leaflet-marker-icon {
+  max-width: none !important;
+}
+.leaflet-container {
+  font-family: inherit;
+}
+.trip-pin {
+  background: transparent;
+  border: none;
+}

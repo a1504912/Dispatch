@@ -598,6 +598,8 @@ class TripItem(SQLModel, table=True):
     note: str = ""
     sort: int = 0
     event_id: Optional[int] = None  # 同步到行事曆的行程
+    lat: Optional[float] = None  # 地圖座標（從地址查，或在地圖上拖曳修正）
+    lon: Optional[float] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -622,6 +624,8 @@ class TripPlace(SQLModel, table=True):
     address: str = ""
     note: str = ""
     sort: int = 0
+    lat: Optional[float] = None
+    lon: Optional[float] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -654,6 +658,8 @@ class TripStay(SQLModel, table=True):
     status: str = "candidate"  # candidate 候選 / favorite 首選 / backup 備案 / booked 已訂 / rejected 淘汰
     tx_id: Optional[int] = None  # 已記帳的那一筆
     sort: int = 0
+    lat: Optional[float] = None
+    lon: Optional[float] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

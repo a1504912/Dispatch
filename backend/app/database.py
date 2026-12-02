@@ -91,6 +91,15 @@ def init_db() -> None:
                     conn.execute(text("ALTER TABLE notebook ADD COLUMN category VARCHAR NOT NULL DEFAULT ''"))
                 conn.commit()
 
+            # 旅遊規劃：地圖座標
+            for tbl in ("tripitem", "tripplace", "tripstay"):
+                tcols = [row[1] for row in conn.execute(text(f"PRAGMA table_info({tbl})"))]
+                if tcols:
+                    for col in ("lat", "lon"):
+                        if col not in tcols:
+                            conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col} FLOAT"))
+            conn.commit()
+
             # 分帳結算：沖銷拆成多筆時，其餘記帳的 id
             st_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(settlement)"))]
             if st_cols and "extra_tx_ids" not in st_cols:

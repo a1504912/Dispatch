@@ -101,3 +101,7 @@ export async function waitJob(start, onTick) {
     if (j.status === "error") throw new Error(j.error || "AI 失敗");
   }
 }
+
+// 地圖：用地址查座標（背景工作）、手動修正座標
+export const geocodeTrip = (tripId) => d(client.post(`${B}/trips/${tripId}/geocode`));
+export const setCoords = (tripId, body) => d(client.put(`${B}/trips/${tripId}/coords`, body));

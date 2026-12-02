@@ -41,6 +41,7 @@ import {
   useProvider,
   wd,
 } from "./ui";
+import TripMap from "./TripMap.jsx";
 
 /* ---------- 新增／編輯地點 ---------- */
 function PlaceForm({ trip, initial, onClose, onSaved }) {
@@ -452,6 +453,7 @@ export default function Places({ trip, onChange }) {
   const [unplanned, setUnplanned] = useState(false);
   const [sort, setSort] = useState("priority");
   const [group, setGroup] = useState(false);
+  const [showMap, setShowMap] = useState(false);
   const [form, setForm] = useState(null);
   const [sched, setSched] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -493,6 +495,9 @@ export default function Places({ trip, onChange }) {
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => setForm({})} className={btnPrimary}>＋ 新增地點</button>
         <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 推薦／從截圖整理</button>
+        {trip.places.length > 0 && (
+          <button onClick={() => setShowMap((v) => !v)} className={`rounded-xl px-3.5 py-2 text-sm font-semibold ring-1 ${showMap ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>🗺 地圖</button>
+        )}
         <div className="flex-1" />
         <span className="text-xs text-slate-400">{list.length}／{trip.places.length} 個</span>
       </div>
@@ -537,6 +542,8 @@ export default function Places({ trip, onChange }) {
           </div>
         </div>
       )}
+
+      {showMap && <TripMap trip={trip} onChange={onChange} planId={trip.active_plan_id} mode="places" />}
 
       {trip.places.length === 0 ? (
         <Empty icon="📍" title="還沒有想去的地方">
