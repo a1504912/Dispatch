@@ -5,7 +5,9 @@ import {
   createPlacesBulk,
   deletePlace,
   deleteTripFile,
+  placeFromUrl,
   schedulePlace,
+  waitJob,
   updatePlace,
   uploadTripFile,
 } from "../../api/travel";
@@ -62,6 +64,8 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
     url: initial?.url || "",
     address: initial?.address || "",
     note: initial?.note || "",
+    lat: initial?.lat ?? null,
+    lon: initial?.lon ?? null,
   }));
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const [tagInput, setTagInput] = useState("");
@@ -84,6 +88,10 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
       duration_min: f.duration_min === "" ? null : Number(f.duration_min),
       rating: f.rating === "" ? null : Number(f.rating),
     };
+    if (isEdit) {
+      delete body.lat; // 座標改用地圖調整；地址改了主機會自動重查
+      delete body.lon;
+    }
     try {
       let out = isEdit ? await updatePlace(initial.id, body) : await createPlace(trip.id, body);
       const pid = isEdit ? initial.id : Math.max(...out.places.map((p) => p.id));
@@ -226,6 +234,80 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
         {err && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{err}</p>}
       </div>
     </Modal>
+  );
+}
+
+/* ---------- 貼網址新增 ---------- */
+const URL_RE = /https?:\/\/[^\s<>"']+/g;
+function UrlAdd({ trip, onSingle, onBulk }) {
+  const [provider, setProvider] = useProvider();
+  const [useAI, setUseAI] = useState(() => {
+    try {
+      return localStorage.getItem("dispatch.placeUrlAI") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  async function go(raw = text) {
+    const urls = [...new Set(raw.match(URL_RE) || [])];
+    if (!urls.length) return setErr("找不到網址");
+    setErr("");
+    const got = [];
+    const fails = [];
+    for (let i = 0; i < urls.length; i++) {
+      setBusy(urls.length > 1 ? `讀取 ${i + 1}/${urls.length}…` : useAI ? "讀網頁＋AI 整理中…" : "讀網頁中…");
+      try {
+        const r = await waitJob(placeFromUrl(trip.id, { url: urls[i], provider, use_ai: useAI }));
+        got.push(r.place);
+      } catch (e) {
+        fails.push(`${urls[i].slice(0, 40)}…：${errMsg(e)}`);
+      }
+    }
+    setBusy("");
+    if (got.length === 1 && urls.length === 1) {
+      setText("");
+      onSingle(got[0]); // 一個網址：打開表單確認
+    } else if (got.length) {
+      await onBulk(got); // 好幾個：直接全部加入
+      setText("");
+    }
+    if (fails.length) setErr(`讀不到 ${fails.length} 個：${fails.join("；")}`);
+  }
+  return (
+    <div className={`${card} space-y-2 p-3`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const t = e.clipboardData.getData("text");
+            if (URL_RE.test(t) && !text.trim()) {
+              e.preventDefault();
+              setText(t);
+              go(t); // 貼上就開始
+            }
+            URL_RE.lastIndex = 0;
+          }}
+          onKeyDown={(e) => e.key === "Enter" && go()}
+          disabled={Boolean(busy)}
+          placeholder="🔗 貼上網址自動新增：Google 地圖、餐廳官網、部落格、IG…（可以一次貼好幾個）"
+          className={`${field} min-w-[14rem] flex-1`}
+        />
+        <button onClick={() => go()} disabled={Boolean(busy) || !text.trim()} className={btnPrimary}>{busy || "讀取"}</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={useAI} onChange={(e) => { setUseAI(e.target.checked); try { localStorage.setItem("dispatch.placeUrlAI", e.target.checked ? "1" : "0"); } catch { /* ignore */ } }} className="h-3.5 w-3.5 accent-indigo-600" />
+          請 AI 補分類、區域、標籤、花費、停留時間（約 30 秒）
+        </label>
+        {useAI && <div className="w-40"><ProviderPicker value={provider} onChange={setProvider} /></div>}
+      </div>
+      {busy && <p className="text-xs text-indigo-600">⏳ {busy}</p>}
+      {err && <p className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-600">{err}</p>}
+    </div>
   );
 }
 
@@ -543,6 +625,18 @@ export default function Places({ trip, onChange }) {
         </div>
       )}
 
+      <UrlAdd
+        trip={trip}
+        onSingle={(place) => setForm(place)}
+        onBulk={async (places) => {
+          try {
+            onChange(await createPlacesBulk(trip.id, places));
+          } catch (e) {
+            window.alert(errMsg(e));
+          }
+        }}
+      />
+
       {showMap && <TripMap trip={trip} onChange={onChange} planId={trip.active_plan_id} mode="places" />}
 
       {trip.places.length === 0 ? (
@@ -569,7 +663,7 @@ export default function Places({ trip, onChange }) {
       {form && (
         <PlaceForm
           trip={trip}
-          initial={form.id ? form : null}
+          initial={form.id || form.name ? form : null}
           onClose={() => setForm(null)}
           onSaved={(t) => { onChange(t); setForm(null); }}
         />

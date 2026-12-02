@@ -8,6 +8,7 @@
 資料、檔案都只存在主機（檔案在 data/travel/），不進 git。
 """
 
+import html as htmllib
 import json
 import re
 import threading
@@ -1036,6 +1037,8 @@ class PlaceIn(BaseModel):
     url: str = ""
     address: str = ""
     note: str = ""
+    lat: Optional[float] = None  # 新增時可以直接帶座標（例：從 Google 地圖網址讀到的）
+    lon: Optional[float] = None
 
 
 def _apply_place(p: TripPlace, d: PlaceIn) -> None:
@@ -1064,6 +1067,8 @@ def _apply_place(p: TripPlace, d: PlaceIn) -> None:
     p.url = d.url.strip()[:500]
     p.address = d.address.strip()[:200]
     p.note = d.note.strip()[:1000]
+    if d.lat is not None and d.lon is not None and -90 <= d.lat <= 90 and -180 <= d.lon <= 180:
+        p.lat, p.lon = d.lat, d.lon
 
 
 @router.post("/trips/{trip_id}/places", status_code=201)
@@ -2054,3 +2059,244 @@ def set_coords(trip_id: int, d: CoordsIn, session: Session = Depends(get_session
     session.add(o)
     session.commit()
     return _detail(session, trip)
+
+
+
+# ---------- 貼網址新增地點：讀網頁（Google 地圖、官網、部落格…）＋ AI 補內容 ----------
+
+from html.parser import HTMLParser  # noqa: E402
+from urllib.parse import unquote, unquote_plus, urlparse  # noqa: E402
+
+
+class _PageParser(HTMLParser):
+    """只抓需要的：<title>、meta（og:*、description）、JSON-LD、內文前幾千字。"""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta: dict[str, str] = {}
+        self.title = ""
+        self.ld: list[str] = []
+        self.text: list[str] = []
+        self._in = None
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta":
+            k = (a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
+            if k and a.get("content") and k not in self.meta:
+                self.meta[k] = a["content"]
+        elif tag == "title":
+            self._in = "title"
+        elif tag == "script" and (a.get("type") or "").lower() == "application/ld+json":
+            self._in = "ld"
+            self.ld.append("")
+        elif tag in ("script", "style", "noscript", "svg"):
+            self._skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("title", "script"):
+            if self._in in ("title", "ld"):
+                self._in = None
+            elif tag == "script" and self._skip:
+                self._skip -= 1
+        elif tag in ("style", "noscript", "svg") and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if self._in == "title":
+            self.title += data
+        elif self._in == "ld":
+            self.ld[-1] += data
+        elif not self._skip and sum(len(t) for t in self.text) < 6000:
+            t = data.strip()
+            if t:
+                self.text.append(t)
+
+
+PLACE_TYPES = ("Restaurant", "FoodEstablishment", "CafeOrCoffeeShop", "Bakery", "BarOrPub", "TouristAttraction",
+               "LocalBusiness", "Place", "Museum", "Store", "ShoppingCenter", "LandmarksOrHistoricalBuildings",
+               "Park", "AmusementPark", "Hotel", "LodgingBusiness", "Zoo", "Aquarium", "Event")
+
+
+def _ld_place(blobs: list[str]) -> dict:
+    def walk(o):
+        if isinstance(o, list):
+            for x in o:
+                yield from walk(x)
+        elif isinstance(o, dict):
+            yield o
+            for k in ("@graph", "mainEntity", "itemListElement"):
+                if k in o:
+                    yield from walk(o[k])
+
+    for raw in blobs:
+        try:
+            data = json.loads(raw.strip())
+        except ValueError:
+            continue
+        for o in walk(data):
+            t = o.get("@type")
+            ts = t if isinstance(t, list) else [t]
+            if not any(str(x) in PLACE_TYPES for x in ts):
+                continue
+            addr = o.get("address")
+            if isinstance(addr, dict):
+                addr = " ".join(str(addr.get(k) or "") for k in ("addressCountry", "addressRegion", "addressLocality", "streetAddress")).strip()
+            geo = o.get("geo") if isinstance(o.get("geo"), dict) else {}
+            rating = o.get("aggregateRating") if isinstance(o.get("aggregateRating"), dict) else {}
+            hours = o.get("openingHours")
+            if isinstance(hours, list):
+                hours = "、".join(str(h) for h in hours[:4])
+            return {
+                "type": str(ts[0]), "name": str(o.get("name") or ""), "address": str(addr or ""),
+                "lat": _num(geo.get("latitude")), "lon": _num(geo.get("longitude")),
+                "rating": _num(rating.get("ratingValue")), "hours": str(hours or ""),
+                "price": str(o.get("priceRange") or ""), "phone": str(o.get("telephone") or ""),
+                "description": str(o.get("description") or "")[:400],
+            }
+    return {}
+
+
+def _gmaps(url: str) -> dict:
+    """Google 地圖網址本身就有地點名稱和座標：/maps/place/大三巴牌坊/@22.19,113.54,17z/…!3d…!4d…"""
+    out = {}
+    m = re.search(r"/maps/place/([^/@?]+)", url)
+    if m:
+        out["name"] = unquote_plus(unquote(m.group(1))).strip()
+    m = re.search(r"!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)", url) or re.search(r"@(-?\d+\.\d+),(-?\d+\.\d+)", url)
+    if m:
+        out["lat"], out["lon"] = float(m.group(1)), float(m.group(2))
+    m = re.search(r"[?&]q=([^&]+)", url)
+    if m and "name" not in out:
+        q = unquote_plus(m.group(1)).strip()
+        mm = re.fullmatch(r"(-?\d+\.\d+),\s*(-?\d+\.\d+)", q)
+        if mm:
+            out["lat"], out["lon"] = float(mm.group(1)), float(mm.group(2))
+        else:
+            out["name"] = q
+    return out
+
+
+def _clean_title(t: str) -> str:
+    t = htmllib.unescape(t or "").strip()
+    t = re.sub(r"\s*[-|｜–—]\s*(Google\s*(地圖|Maps)|Instagram|Facebook|YouTube|痞客邦|PIXNET|Tripadvisor|食記|部落格).*$", "", t, flags=re.I)
+    return re.split(r"\s+[|｜]\s+|\s+-\s+|・|·", t)[0].strip()[:120]
+
+
+def scrape_place(url: str) -> dict:
+    """讀網頁抓地點資料（失敗不丟例外，盡量回傳讀得到的）。"""
+    info: dict = {"url": url, "final_url": url}
+    if not re.match(r"^https?://", url):
+        raise HTTPException(400, "請貼 http(s) 開頭的網址")
+    host = (urlparse(url).hostname or "").lower()
+    if host in ("localhost", "127.0.0.1") or host.endswith(".local") or re.match(r"^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.", host):
+        raise HTTPException(400, "不能讀內部網址")
+    try:
+        r = httpx.get(url, follow_redirects=True, timeout=12.0, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+            "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+        })
+        info["final_url"] = str(r.url)
+        body = r.text[:800_000] if "html" in (r.headers.get("content-type") or "") else ""
+    except Exception as exc:  # noqa: BLE001  連不到也還有網址本身可以用
+        info["error"] = str(exc)[:200]
+        body = ""
+    info.update({k: v for k, v in _gmaps(info["final_url"]).items() if v is not None})
+    if body:
+        p = _PageParser()
+        try:
+            p.feed(body)
+        except Exception:  # noqa: BLE001
+            pass
+        ld = _ld_place(p.ld)
+        meta = p.meta
+        info["title"] = _clean_title(meta.get("og:title") or p.title)
+        info["description"] = htmllib.unescape(meta.get("og:description") or meta.get("description") or "")[:500]
+        info["site"] = meta.get("og:site_name", "")
+        info["text"] = " ".join(p.text)[:3000]
+        for k in ("address", "hours", "price", "phone", "rating", "type"):
+            if ld.get(k):
+                info[k] = ld[k]
+        if ld.get("name") and not info.get("name"):
+            info["name"] = ld["name"]
+        if ld.get("lat") is not None and info.get("lat") is None:
+            info["lat"], info["lon"] = ld["lat"], ld["lon"]
+        if ld.get("description") and not info["description"]:
+            info["description"] = ld["description"]
+    if not info.get("name"):
+        info["name"] = info.get("title") or ""
+    return info
+
+
+def _guess_kind(text: str) -> str:
+    t = text.lower()
+    if re.search(r"餐|麵|飯|食|咖啡|甜點|小吃|茶|酒吧|燒|鍋|restaurant|cafe|food|bakery|bar\b|noodle|dim sum", t):
+        return "food"
+    if re.search(r"商場|購物|百貨|市集|outlet|mall|shop|store|market", t):
+        return "shopping"
+    if re.search(r"體驗|門票|樂園|表演|秀|活動|tour|ticket|show|experience|park", t):
+        return "activity"
+    return "spot"
+
+
+class FromUrlIn(BaseModel):
+    url: str
+    provider: str = "gpt"
+    use_ai: bool = True
+
+
+@router.post("/trips/{trip_id}/places/from-url")
+def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_session)):
+    """貼網址 → 讀網頁 →（可選）AI 補分類、區域、標籤、花費、停留時間 → 回傳建議（還沒存）。背景跑。"""
+    trip = _get_trip(session, trip_id)
+    url = d.url.strip()
+    if not url:
+        raise HTTPException(400, "請貼網址")
+
+    def work():
+        info = scrape_place(url)
+        name = (info.get("name") or "").strip()
+        rating = info.get("rating")
+        base = {
+            "name": name[:120], "kind": _guess_kind(" ".join(str(info.get(k) or "") for k in ("type", "title", "description", "name"))),
+            "area": "", "tags": [], "priority": 2, "status": "want", "est_cost": None, "cost_local": False,
+            "duration_min": None, "open_hours": str(info.get("hours") or "")[:120], "indoor": False,
+            "rating": rating if rating is not None and 0 <= rating <= 5 else None,
+            "url": url, "address": str(info.get("address") or "")[:200],
+            "note": str(info.get("description") or "")[:200], "lat": info.get("lat"), "lon": info.get("lon"),
+        }
+        if d.use_ai and d.provider in ("gpt", "claude") and (name or info.get("text") or info.get("description")):
+            facts = {k: info.get(k) for k in ("name", "title", "site", "description", "address", "hours", "price", "phone", "rating") if info.get(k)}
+            prompt = (
+                "你是旅遊規劃助手，用繁體中文。使用者貼了一個地點的網址，下面是從網頁讀到的資料，"
+                f"請整理成「想去的地方」的一筆。旅程目的地：{trip.destination or '（未填）'}；當地幣別：{trip.currency}。\n"
+                f"網址：{info.get('final_url')}\n網頁資料：{json.dumps(facts, ensure_ascii=False)}\n"
+                f"網頁內文（節錄）：{(info.get('text') or '')[:2000]}\n"
+                "規則：name 用地點本身的名稱（不要整句文章標題）；kind 只能是 spot、food、shopping、activity、other；"
+                "area 寫所在區域；tags 從這些挑：室內、戶外、免費、夜景、拍照、親子、排隊名店、需預約、雨天OK、在地人推薦；"
+                "est_cost 每人大約花費（數字，不知道 null），currency 幣別；duration_min 建議停留分鐘；open_hours 營業時間；"
+                "indoor 室內 true；address 地址（網頁有才寫）；note 一句話重點（必點、特色、注意事項）。不知道的欄位給 null 或空字串，不要亂編。\n"
+                "只輸出一個 JSON 物件，不要任何說明、不要 ``` 標記，格式：\n"
+                '{"name":"","kind":"food","area":"","tags":[],"est_cost":null,"currency":"","duration_min":null,'
+                '"open_hours":"","indoor":false,"address":"","note":""}'
+            )
+            try:
+                data = _loose(_ask(d.provider, prompt))
+                ai = _clean_place(data, trip) if isinstance(data, dict) else None
+            except HTTPException:
+                ai = None  # AI 失敗就用讀到的資料
+            if ai:
+                for k in ("kind", "area", "tags", "est_cost", "cost_local", "duration_min", "indoor"):
+                    if ai.get(k) not in (None, "", []):
+                        base[k] = ai[k]
+                for k in ("name", "open_hours", "address", "note"):
+                    if not base.get(k) and ai.get(k):
+                        base[k] = ai[k]
+                if ai.get("name") and len(base["name"]) > 30:  # 讀到的是一長串文章標題 → 用 AI 整理的名稱
+                    base["name"] = ai["name"]
+        if not base["name"]:
+            raise HTTPException(424, "這個網址讀不到地點名稱，請手動新增" + (f"（{info['error']}）" if info.get("error") else ""))
+        return {"place": base, "read": {k: info.get(k) for k in ("final_url", "title", "error") if info.get(k)}}
+
+    return _start_job("from-url", work)

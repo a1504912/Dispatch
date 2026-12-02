@@ -105,3 +105,6 @@ export async function waitJob(start, onTick) {
 // 地圖：用地址查座標（背景工作）、手動修正座標
 export const geocodeTrip = (tripId) => d(client.post(`${B}/trips/${tripId}/geocode`));
 export const setCoords = (tripId, body) => d(client.put(`${B}/trips/${tripId}/coords`, body));
+
+// 貼網址新增地點（背景工作）：回傳 {place, read}
+export const placeFromUrl = (tripId, body) => d(client.post(`${B}/trips/${tripId}/places/from-url`, body));
