@@ -18,6 +18,7 @@ import {
   updateRow,
   updateTable,
 } from "../api/work";
+import DataGrid from "../components/DataGrid.jsx";
 
 const field =
   "w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100";
@@ -148,6 +149,18 @@ function TableModal({ caseId, initial, onClose, onSaved }) {
       [n[i], n[j]] = [n[j], n[i]];
       return n;
     });
+  // 拖曳換順序
+  const [dragI, setDragI] = useState(null);
+  const [overI, setOverI] = useState(null);
+  function dropAt(i) {
+    if (dragI == null || dragI === i) return;
+    setCols((cs) => {
+      const n = [...cs];
+      const [m] = n.splice(dragI, 1);
+      n.splice(i, 0, m);
+      return n;
+    });
+  }
   async function save() {
     setErr("");
     try {
@@ -184,11 +197,20 @@ function TableModal({ caseId, initial, onClose, onSaved }) {
       </div>
       <div>
         <p className="mb-1.5 text-xs leading-relaxed text-slate-500">
-          欄位　<b>📌</b> 顯示在清單　<b>🙈</b> 隱藏（資料保留）　<b>🔒</b> 先遮住（密碼、遠端連線）
+          欄位（按住 ⋮⋮ 拖曳換順序）　<b>📌</b> 顯示在清單　<b>🙈</b> 隱藏（資料保留）　<b>🔒</b> 先遮住（密碼、遠端連線）
         </p>
         <div className="space-y-1.5">
           {cols.map((c, i) => (
-            <div key={c.key || `n${i}`} className="flex items-center gap-1.5">
+            <div
+              key={c.key || `n${i}`}
+              draggable
+              onDragStart={(e) => { setDragI(i); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); }}
+              onDragOver={(e) => { e.preventDefault(); setOverI(i); }}
+              onDrop={(e) => { e.preventDefault(); dropAt(i); setDragI(null); setOverI(null); }}
+              onDragEnd={() => { setDragI(null); setOverI(null); }}
+              className={`flex items-center gap-1.5 rounded-lg ${dragI === i ? "opacity-40" : ""} ${overI === i && dragI != null && dragI !== i ? "ring-2 ring-indigo-300" : ""}`}
+            >
+              <span className="cursor-grab select-none px-0.5 text-slate-300 active:cursor-grabbing" title="拖曳換順序">⋮⋮</span>
               <div className="flex flex-col">
                 <button onClick={() => move(i, -1)} className="px-1 text-[10px] leading-none text-slate-400 hover:text-indigo-600">▲</button>
                 <button onClick={() => move(i, 1)} className="px-1 text-[10px] leading-none text-slate-400 hover:text-indigo-600">▼</button>
@@ -839,49 +861,7 @@ function fmtEdited(ts) {
   return d.getFullYear() === now.getFullYear() ? `${day} ${time}` : `${d.getFullYear()}/${day} ${time}`;
 }
 
-/* 表格裡直接改一格：Enter 存、Shift+Enter 換行、Esc 取消、點別處也會存 */
-function EditCell({ value, onSave, onCancel }) {
-  const [v, setV] = useState(value);
-  const [busy, setBusy] = useState(false);
-  const done = useRef(false);
-  async function save() {
-    if (done.current) return;
-    done.current = true;
-    if (v === value) return onCancel();
-    setBusy(true);
-    try {
-      await onSave(v);
-    } catch {
-      done.current = false;
-      setBusy(false);
-      alert("儲存失敗，請再試一次");
-    }
-  }
-  return (
-    <textarea
-      autoFocus
-      value={v}
-      disabled={busy}
-      rows={Math.min(6, Math.max(1, v.split("\n").length))}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          done.current = true;
-          onCancel();
-        } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          save();
-        }
-      }}
-      className="block w-full min-w-[160px] resize rounded-md border border-indigo-400 bg-white px-2 py-1 text-[13px] text-slate-800 shadow-sm outline-none ring-2 ring-indigo-100 disabled:opacity-60"
-    />
-  );
-}
-
-function RecordsView({ table, rows, total, loading, filter, setFilter, onEdit, onAdd, onSettings, onSaveValue, onToggleCol, onAddCol }) {
-  const [cell, setCell] = useState(null); // 表格裡正在改的那格 {rowId, key}
+function RecordsView({ table, rows, total, loading, filter, setFilter, onEdit, onAdd, onSettings, onSaveValue, onSaveColumns, onToggleCol, onAddCol }) {
   const [allCols, setAllCols] = useState(() => store.get("dispatch.workTableAllCols") === "1");
   useEffect(() => store.set("dispatch.workTableAllCols", allCols ? "1" : "0"), [allCols]);
   const [view, setView] = useState(() => store.get("dispatch.workView") || "list");
@@ -908,8 +888,6 @@ function RecordsView({ table, rows, total, loading, filter, setFilter, onEdit, o
       .map((c) => r.data[c.key].split("\n")[0])
       .join("・");
   };
-  // 表格模式：隱藏的欄位、目前這些資料裡全空的欄位都不顯示
-  const usedCols = table.columns.filter((c, i) => i === 0 || (!c.hidden && (allCols || rows.some((r) => (r.data[c.key] || "").trim()))));
   const detailProps = { table, onEdit, onSaveValue, onToggleCol, onAddCol, onSettings };
 
   return (
@@ -936,58 +914,18 @@ function RecordsView({ table, rows, total, loading, filter, setFilter, onEdit, o
         <p className="py-10 text-center text-sm text-slate-400">{total ? "沒有符合的資料" : "這個分類還沒有資料"}</p>
       ) : view === "table" ? (
         <div className="hidden md:block">
-        <div className="mb-1.5 flex items-center gap-3 text-[11px] text-slate-400">
-          <span>點格子直接修改（Enter 儲存、Shift+Enter 換行、Esc 取消）</span>
-          <label className="flex cursor-pointer items-center gap-1">
-            <input type="checkbox" checked={allCols} onChange={(e) => setAllCols(e.target.checked)} className="h-3 w-3 accent-indigo-600" />
-            顯示空白欄位
-          </label>
-        </div>
-        <div className="max-h-[calc(100vh-350px)] min-h-[300px] overflow-auto rounded-xl ring-1 ring-slate-200">
-          <table className="w-max text-[13px]">
-            <thead className="sticky top-0 z-10 bg-slate-100/95 text-left text-xs text-slate-500 backdrop-blur">
-              <tr>
-                {usedCols.map((c, i) => (
-                  <th key={c.key} className={`whitespace-nowrap px-3 py-2.5 font-semibold ${i === 0 ? "sticky left-0 z-20 bg-slate-100" : ""}`}>
-                    {c.label}{c.masked && " 🔒"}
-                  </th>
-                )).flatMap((th, i) => (i === 0 ? [th, <th key="_edited" className="whitespace-nowrap px-3 py-2.5 font-semibold">🕒 最後編輯</th>] : [th]))}
-                <th className="w-8" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, ri) => (
-                <tr key={r.id} className={`group align-top ${ri % 2 ? "bg-slate-50/60" : "bg-white"} hover:bg-indigo-50/60`}>
-                  {usedCols.flatMap((c, i) => {
-                    const editing = cell?.rowId === r.id && cell.key === c.key;
-                    const v = r.data[c.key] || "";
-                    const td = (
-                      <td key={c.key} title={editing || c.masked ? "" : v}
-                        onClick={() => !editing && setCell({ rowId: r.id, key: c.key })}
-                        className={`cursor-text px-3 py-2 ${editing ? "relative z-[5] min-w-[180px] p-1" : "max-w-[220px] overflow-hidden text-ellipsis whitespace-nowrap hover:bg-white hover:ring-1 hover:ring-inset hover:ring-indigo-200"} ${i === 0 ? `sticky left-0 z-[4] font-bold text-slate-800 ${ri % 2 ? "bg-slate-50" : "bg-white"}` : "text-slate-600"}`}>
-                        {editing ? (
-                          <EditCell
-                            value={v}
-                            onCancel={() => setCell(null)}
-                            onSave={async (nv) => {
-                              await onSaveValue(r, c.key, nv);
-                              setCell(null);
-                            }}
-                          />
-                        ) : c.masked ? (v ? "••••" : "") : v ? v.replace(/\n/g, "  ") : <span className="text-slate-200">—</span>}
-                      </td>
-                    );
-                    const edited = <td key="_edited" className="whitespace-nowrap px-3 py-2 text-xs text-slate-400">{fmtEdited(r.updated_at)}</td>;
-                    return i === 0 ? [td, edited] : [td];
-                  })}
-                  <td className="px-1 py-1.5">
-                    <button onClick={() => onEdit(r)} className="rounded-md px-1.5 py-0.5 text-xs text-slate-300 opacity-0 transition hover:bg-white hover:text-indigo-600 group-hover:opacity-100" title="整筆編輯／刪除">✏️</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <DataGrid
+            table={table}
+            rows={rows}
+            showEmpty={allCols}
+            setShowEmpty={setAllCols}
+            onSaveValue={onSaveValue}
+            onSaveColumns={onSaveColumns}
+            onOpenRow={onEdit}
+            onAddRow={onAdd}
+            fmtEdited={fmtEdited}
+            copyText={copyText}
+          />
         </div>
       ) : null}
 
@@ -1267,6 +1205,7 @@ export default function WorkVendors() {
                         onAdd={() => setModal({ type: "row", table, initial: null })}
                         onSettings={() => setModal({ type: "table", initial: table })}
                         onSaveValue={saveValue}
+                        onSaveColumns={saveColumns}
                         onToggleCol={toggleCol}
                         onAddCol={addCol}
                       />

@@ -64,9 +64,17 @@ def _clean_columns(raw) -> list[dict]:
         if not key or key in seen:
             key = _next_key([{"key": k} for k in reserved | seen])
         seen.add(key)
-        out.append({"key": key, "label": label[:60], "masked": bool(c.get("masked")),
-                    # pinned＝顯示在清單的副標；hidden＝不想看的欄位（資料保留，只是不顯示）
-                    "pinned": bool(c.get("pinned")), "hidden": bool(c.get("hidden"))})
+        col = {"key": key, "label": label[:60], "masked": bool(c.get("masked")),
+               # pinned＝顯示在清單的副標；hidden＝不想看的欄位（資料保留，只是不顯示）
+               "pinned": bool(c.get("pinned")), "hidden": bool(c.get("hidden"))}
+        # 表格模式自己拉的欄寬（px）；不同電腦打開都一樣
+        try:
+            w = int(c.get("width") or 0)
+        except (TypeError, ValueError):
+            w = 0
+        if w:
+            col["width"] = max(60, min(w, 1000))
+        out.append(col)
     return out
 
 
