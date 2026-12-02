@@ -108,3 +108,6 @@ export const setCoords = (tripId, body) => d(client.put(`${B}/trips/${tripId}/co
 
 // 貼網址新增地點（背景工作）：回傳 {place, read}
 export const placeFromUrl = (tripId, body) => d(client.post(`${B}/trips/${tripId}/places/from-url`, body));
+
+// 幫沒有照片的地點自動找一張（背景工作）
+export const autoPlacePhotos = (tripId) => d(client.post(`${B}/trips/${tripId}/places/auto-photos`));

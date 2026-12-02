@@ -6,6 +6,8 @@ import {
   deletePlace,
   deleteTripFile,
   placeFromUrl,
+  autoPlacePhotos,
+  getTrip,
   schedulePlace,
   waitJob,
   updatePlace,
@@ -44,6 +46,7 @@ import {
   wd,
 } from "./ui";
 import TripMap from "./TripMap.jsx";
+import MiniMap from "./MiniMap.jsx";
 
 /* ---------- 新增／編輯地點 ---------- */
 function PlaceForm({ trip, initial, onClose, onSaved }) {
@@ -66,6 +69,7 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
     note: initial?.note || "",
     lat: initial?.lat ?? null,
     lon: initial?.lon ?? null,
+    image_url: initial?.id ? "" : initial?.image_url || "",
   }));
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const [tagInput, setTagInput] = useState("");
@@ -91,6 +95,7 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
     if (isEdit) {
       delete body.lat; // 座標改用地圖調整；地址改了主機會自動重查
       delete body.lon;
+      delete body.image_url;
     }
     try {
       let out = isEdit ? await updatePlace(initial.id, body) : await createPlace(trip.id, body);
@@ -224,6 +229,13 @@ function PlaceForm({ trip, initial, onClose, onSaved }) {
         )}
         <div>
           <Label hint="可以直接 Ctrl+V 貼上">照片</Label>
+          {f.image_url && (
+            <div className="mb-1.5 flex items-center gap-2">
+              <img src={f.image_url} alt="" referrerPolicy="no-referrer" className="h-20 w-28 rounded-lg object-cover ring-1 ring-slate-200" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+              <span className="text-xs text-slate-500">從網址抓到的照片，存檔時一起存</span>
+              <button type="button" onClick={() => set({ image_url: "" })} className="text-xs text-rose-500">不要</button>
+            </div>
+          )}
           <Photos photos={photos} onDelete={isEdit ? removePhoto : null} />
           {pending.length > 0 && <p className="mt-1 text-xs text-indigo-600">要上傳 {pending.length} 張（按儲存時上傳）</p>}
           <label className={`${btnSoft} mt-1.5 inline-block cursor-pointer px-3 py-1.5 text-xs`}>
@@ -490,7 +502,13 @@ function PlaceCard({ trip, p, scheduled, onEdit, onSchedule, onChange }) {
   return (
     <div className={`flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-100 ${p.status === "skip" ? "opacity-50" : ""}`}>
       <div className="relative h-28 bg-gradient-to-br from-slate-100 to-slate-200">
-        {cover ? <img src={fileUrl(cover)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="absolute inset-0 flex items-center justify-center text-5xl opacity-60">{KINDS[p.kind]?.emoji}</span>}
+        {cover ? (
+          <img src={fileUrl(cover)} alt="" loading="lazy" className="h-full w-full object-cover" />
+        ) : p.lat != null ? (
+          <MiniMap lat={p.lat} lon={p.lon} emoji={KINDS[p.kind]?.emoji} />
+        ) : (
+          <span className="absolute inset-0 flex items-center justify-center text-5xl opacity-60">{KINDS[p.kind]?.emoji}</span>
+        )}
         <span className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${PRIORITY[p.priority].tone}`}>{PRIORITY[p.priority].label}</span>
         {scheduled.length > 0 && <span className="absolute right-2 top-2 rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-white">已排 {scheduled.join("、")}</span>}
         {p.status === "visited" && <span className="absolute bottom-2 right-2 rounded-md bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-bold text-white">✓ 去過了</span>}
@@ -536,6 +554,20 @@ export default function Places({ trip, onChange }) {
   const [sort, setSort] = useState("priority");
   const [group, setGroup] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState("");
+  const noPhoto = trip.places.filter((p) => !p.photos.length && p.status !== "skip").length;
+  async function findPhotos() {
+    setPhotoBusy("找照片中…");
+    try {
+      const r = await waitJob(autoPlacePhotos(trip.id), (sec) => setPhotoBusy(`找照片中…${sec}s`));
+      onChange(await getTrip(trip.id));
+      if (r.missing.length) window.alert(`找到 ${r.found} 張；找不到：${r.missing.slice(0, 8).join("、")}${r.missing.length > 8 ? "…" : ""}\n（可以編輯地點自己貼照片，或填 Google 地圖網址再找一次）`);
+    } catch (e) {
+      window.alert(errMsg(e));
+    } finally {
+      setPhotoBusy("");
+    }
+  }
   const [form, setForm] = useState(null);
   const [sched, setSched] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -577,6 +609,11 @@ export default function Places({ trip, onChange }) {
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => setForm({})} className={btnPrimary}>＋ 新增地點</button>
         <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 推薦／從截圖整理</button>
+        {noPhoto > 0 && (
+          <button onClick={findPhotos} disabled={Boolean(photoBusy)} className="rounded-xl bg-white px-3.5 py-2 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60">
+            {photoBusy || `🖼 自動找照片（${noPhoto}）`}
+          </button>
+        )}
         {trip.places.length > 0 && (
           <button onClick={() => setShowMap((v) => !v)} className={`rounded-xl px-3.5 py-2 text-sm font-semibold ring-1 ${showMap ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>🗺 地圖</button>
         )}

@@ -1039,6 +1039,7 @@ class PlaceIn(BaseModel):
     note: str = ""
     lat: Optional[float] = None  # 新增時可以直接帶座標（例：從 Google 地圖網址讀到的）
     lon: Optional[float] = None
+    image_url: str = ""  # 新增時順便下載這張當照片（貼網址讀到的代表圖）
 
 
 def _apply_place(p: TripPlace, d: PlaceIn) -> None:
@@ -1080,6 +1081,8 @@ def create_place(trip_id: int, d: PlaceIn, session: Session = Depends(get_sessio
     session.add(p)
     _touch(session, trip.id)
     session.commit()
+    if d.image_url:
+        attach_remote_photo(session, trip.id, p.id, d.image_url)
     return _detail(session, trip)
 
 
@@ -1518,6 +1521,7 @@ def create_places_bulk(trip_id: int, d: PlacesBulkIn, session: Session = Depends
     trip = _get_trip(session, trip_id)
     have = {p.name.strip() for p in _all(session, TripPlace, trip.id)}
     n = len(have)
+    pending: list[tuple[int, str]] = []
     for body in d.places[:60]:
         if not body.name.strip() or body.name.strip() in have:
             continue
@@ -1527,8 +1531,13 @@ def create_places_bulk(trip_id: int, d: PlacesBulkIn, session: Session = Depends
         n += 1
         have.add(p.name)
         session.add(p)
+        if body.image_url:
+            session.flush()
+            pending.append((p.id, body.image_url))
     _touch(session, trip.id)
     session.commit()
+    for pid, img in pending:
+        attach_remote_photo(session, trip.id, pid, img)
     return _detail(session, trip)
 
 
@@ -2065,7 +2074,7 @@ def set_coords(trip_id: int, d: CoordsIn, session: Session = Depends(get_session
 # ---------- 貼網址新增地點：讀網頁（Google 地圖、官網、部落格…）＋ AI 補內容 ----------
 
 from html.parser import HTMLParser  # noqa: E402
-from urllib.parse import unquote, unquote_plus, urlparse  # noqa: E402
+from urllib.parse import unquote, unquote_plus, urljoin, urlparse  # noqa: E402
 
 
 class _PageParser(HTMLParser):
@@ -2154,8 +2163,17 @@ def _ld_place(blobs: list[str]) -> dict:
                 "rating": _num(rating.get("ratingValue")), "hours": str(hours or ""),
                 "price": str(o.get("priceRange") or ""), "phone": str(o.get("telephone") or ""),
                 "description": str(o.get("description") or "")[:400],
+                "image": _ld_image(o.get("image")),
             }
     return {}
+
+
+def _ld_image(v) -> str:
+    if isinstance(v, list):
+        v = v[0] if v else ""
+    if isinstance(v, dict):
+        v = v.get("url") or v.get("contentUrl") or ""
+    return str(v or "")
 
 
 def _gmaps(url: str) -> dict:
@@ -2306,6 +2324,9 @@ def scrape_place(url: str) -> dict:
         if _generic_desc(desc):
             desc = ""
         info["description"] = desc[:500]
+        img = meta.get("og:image") or meta.get("og:image:url") or meta.get("twitter:image") or meta.get("twitter:image:src") or ld.get("image") or ""
+        if img:
+            info["image"] = urljoin(info["final_url"], htmllib.unescape(img))
         info["site"] = meta.get("og:site_name", "")
         info["text"] = " ".join(p.text)[:3000]
         for k in ("address", "hours", "price", "phone", "rating", "type"):
@@ -2365,6 +2386,7 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
             "rating": rating if rating is not None and 0 <= rating <= 5 else None,
             "url": url, "address": str(info.get("address") or "")[:200],
             "note": str(info.get("description") or "")[:200], "lat": info.get("lat"), "lon": info.get("lon"),
+            "image_url": str(info.get("image") or "")[:1000],
         }
         if d.use_ai and d.provider in ("gpt", "claude") and (name or info.get("text") or info.get("description")):
             facts = {k: info.get(k) for k in ("name", "title", "site", "description", "address", "area", "hours", "price", "phone", "rating") if info.get(k)}
@@ -2403,3 +2425,88 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
         return {"place": base, "read": {k: info.get(k) for k in ("final_url", "title", "error") if info.get(k)}}
 
     return _start_job("from-url", work)
+
+
+
+# ---------- 地點照片：下載網頁代表圖、維基百科找圖 ----------
+
+def _safe_url(url: str) -> bool:
+    if not re.match(r"^https?://", url or ""):
+        return False
+    host = (urlparse(url).hostname or "").lower()
+    return not (host in ("localhost", "127.0.0.1") or host.endswith(".local")
+                or re.match(r"^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.", host))
+
+
+def attach_remote_photo(session: Session, trip_id: int, place_id: int, url: str) -> bool:
+    """下載一張圖片存成地點照片（失敗就算了，不影響存檔）。"""
+    if not _safe_url(url):
+        return False
+    try:
+        r = httpx.get(url, follow_redirects=True, timeout=15.0, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+            "Referer": "https://www.google.com/"})
+        mime = (r.headers.get("content-type") or "").split(";")[0].strip().lower()
+        data = r.content
+        if r.status_code != 200 or not mime.startswith("image/") or not (1500 < len(data) <= 8 * 1024 * 1024):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    ext = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(mime, ".jpg")
+    FILE_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}{ext}"
+    (FILE_DIR / name).write_bytes(data)
+    session.add(TripFile(trip_id=trip_id, owner="place", owner_id=place_id, path=name, name=f"photo{ext}", mime=mime, size=len(data)))
+    session.commit()
+    return True
+
+
+def _wiki_image(name: str, trip: Trip) -> str:
+    """維基百科找這個地點的代表圖（知名景點多半有）。先中文、再英文。"""
+    for lang, q in (("zh", f"{name} {trip.destination}".strip()), ("zh", name), ("en", name)):
+        try:
+            r = httpx.get(f"https://{lang}.wikipedia.org/w/api.php", timeout=10.0, headers={"User-Agent": "Dispatch-travel-planner/1.0"}, params={
+                "action": "query", "generator": "search", "gsrsearch": q, "gsrlimit": 1, "prop": "pageimages",
+                "piprop": "thumbnail", "pithumbsize": 900, "format": "json"})
+            pages = (r.json().get("query") or {}).get("pages") or {}
+        except Exception:  # noqa: BLE001
+            continue
+        for pg in pages.values():
+            title = pg.get("title", "")
+            thumb = (pg.get("thumbnail") or {}).get("source")
+            # 搜尋結果要跟名字有關才用，避免抓到不相干的圖
+            if thumb and (name[:2] in title or title[:2] in name or lang == "en"):
+                return thumb
+    return ""
+
+
+@router.post("/trips/{trip_id}/places/auto-photos")
+def auto_photos(trip_id: int, session: Session = Depends(get_session)):
+    """幫還沒有照片的地點找一張：有網址就抓網頁代表圖，沒有就找維基百科。背景跑。"""
+    _get_trip(session, trip_id)
+
+    def work():
+        from app.database import engine
+
+        found, miss = 0, []
+        with Session(engine) as s2:
+            trip = s2.get(Trip, trip_id)
+            have = {f.owner_id for f in _all(s2, TripFile, trip.id) if f.owner == "place"}
+            for p in _all(s2, TripPlace, trip.id):
+                if p.id in have or p.status == "skip":
+                    continue
+                img = ""
+                if p.url:
+                    try:
+                        img = scrape_place(p.url).get("image", "")
+                    except HTTPException:
+                        img = ""
+                if not img:
+                    img = _wiki_image(p.name, trip)
+                if img and attach_remote_photo(s2, trip.id, p.id, img):
+                    found += 1
+                else:
+                    miss.append(p.name)
+        return {"found": found, "missing": miss}
+
+    return _start_job("photos", work)

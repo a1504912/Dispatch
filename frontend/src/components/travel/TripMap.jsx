@@ -8,8 +8,9 @@ import { KINDS, card, errMsg, md, wd } from "./ui";
 // 路線圖：每天一個顏色，照時間順序編號、連線；住宿 🏨；還沒排的地點灰色。
 // 座標從地址查（OpenStreetMap，免費），查不準可以拖曳圖釘、或點地圖放位置。
 const DAY_COLORS = ["#6366f1", "#f59e0b", "#10b981", "#ef4444", "#0ea5e9", "#a855f7", "#ec4899", "#14b8a6", "#84cc16", "#f97316"];
-const TILE = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>';
+// OpenStreetMap 官方底圖：免金鑰，當地語言地名（澳門、香港是中文）
+const TILE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function km(a, b) {
@@ -75,7 +76,7 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
   // 建地圖（只建一次）
   useEffect(() => {
     const map = L.map(box.current, { zoomControl: true, scrollWheelZoom: true });
-    L.tileLayer(TILE, { attribution: ATTR, subdomains: "abcd", maxZoom: 19 }).addTo(map);
+    L.tileLayer(TILE, { attribution: ATTR, maxZoom: 19 }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     const c = trip.lat != null ? [trip.lat, trip.lon] : [23.7, 121];
