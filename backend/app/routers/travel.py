@@ -2184,6 +2184,73 @@ def _clean_title(t: str) -> str:
     return re.split(r"\s+[|｜]\s+|\s+-\s+|・|·", t)[0].strip()[:120]
 
 
+def _is_gmaps(url: str) -> bool:
+    h = (urlparse(url).hostname or "").lower()
+    return ("google." in h and "/maps" in url) or h in ("maps.app.goo.gl", "goo.gl") or h.startswith("maps.google.")
+
+
+GENERIC_DESC = re.compile(
+    r"find local businesses|view maps and get driving directions|在 ?google ?地圖|google ?maps|"
+    r"instagram photos and videos|log in|登入|sign up|facebook 上的|join facebook", re.I)
+
+
+def _generic_desc(desc: str) -> bool:
+    return bool(desc) and bool(GENERIC_DESC.search(desc))
+
+
+WD_ZH = {"Mo": "一", "Tu": "二", "We": "三", "Th": "四", "Fr": "五", "Sa": "六", "Su": "日", "PH": "國定假日"}
+
+
+def _osm_hours(v: str) -> str:
+    """OSM 的營業時間（Mo-Fr 10:00-22:00; Sa,Su 09:00-23:00）→ 週一–五 10:00-22:00；週六,日 …"""
+    if not v:
+        return ""
+    if v.strip() == "24/7":
+        return "24 小時"
+    out = re.sub(r"\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b", lambda m: WD_ZH[m.group(1)], v)
+    out = re.sub(r"(^|;\s*)([一二三四五六日])", r"\1週\2", out).replace(" off", " 公休").replace("-", "–")
+    return out[:120]
+
+
+def _osm_enrich(info: dict, trip: Trip) -> None:
+    """有座標就用 OpenStreetMap 反查：區域、中文地址；附近同名的店有登記營業時間就帶過來。"""
+    lat, lon = info.get("lat"), info.get("lon")
+    if lat is None or lon is None:
+        return
+    hdr = {"User-Agent": "Dispatch-travel-planner/1.0"}
+    try:
+        time.sleep(1.1)
+        r = httpx.get("https://nominatim.openstreetmap.org/reverse", timeout=12.0, headers=hdr, params={
+            "lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "addressdetails": 1, "accept-language": "zh-TW,zh,en"})
+        rev = r.json() if r.status_code == 200 else {}
+    except Exception:  # noqa: BLE001
+        rev = {}
+    addr = rev.get("address") or {}
+    for k in ("suburb", "city_district", "district", "quarter", "neighbourhood", "borough", "town", "city", "county"):
+        if addr.get(k):
+            info.setdefault("area", addr[k])
+            break
+    if rev.get("display_name") and not info.get("address"):
+        parts = [x.strip() for x in rev["display_name"].split(",") if x.strip()]
+        info["address"] = "".join(reversed(parts[:-1])) if len(parts) > 2 else rev["display_name"]  # 中文習慣：大到小
+    name = (info.get("name") or "").strip()
+    if not name or info.get("hours"):
+        return
+    try:
+        time.sleep(1.1)
+        r = httpx.get("https://nominatim.openstreetmap.org/search", timeout=12.0, headers=hdr, params={
+            "q": name, "format": "jsonv2", "limit": 3, "extratags": 1, "accept-language": "zh-TW,zh,en",
+            "viewbox": f"{lon - 0.004},{lat + 0.004},{lon + 0.004},{lat - 0.004}", "bounded": 1})
+        hits = r.json() if r.status_code == 200 else []
+    except Exception:  # noqa: BLE001
+        hits = []
+    for h in hits:
+        ex = h.get("extratags") or {}
+        if ex.get("opening_hours"):
+            info["hours"] = _osm_hours(ex["opening_hours"])
+            break
+
+
 def scrape_place(url: str) -> dict:
     """讀網頁抓地點資料（失敗不丟例外，盡量回傳讀得到的）。"""
     info: dict = {"url": url, "final_url": url}
@@ -2198,6 +2265,16 @@ def scrape_place(url: str) -> dict:
             "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
         })
         info["final_url"] = str(r.url)
+        if _is_gmaps(info["final_url"]) and "hl=" not in info["final_url"]:
+            try:
+                sep = "&" if "?" in info["final_url"] else "?"
+                r2 = httpx.get(info["final_url"] + f"{sep}hl=zh-TW", follow_redirects=True, timeout=12.0,
+                               headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+                                        "Accept-Language": "zh-TW,zh;q=0.9"})
+                if r2.status_code == 200:
+                    r = r2
+            except Exception:  # noqa: BLE001
+                pass
         body = r.text[:800_000] if "html" in (r.headers.get("content-type") or "") else ""
     except Exception as exc:  # noqa: BLE001  連不到也還有網址本身可以用
         info["error"] = str(exc)[:200]
@@ -2211,8 +2288,24 @@ def scrape_place(url: str) -> dict:
             pass
         ld = _ld_place(p.ld)
         meta = p.meta
-        info["title"] = _clean_title(meta.get("og:title") or p.title)
-        info["description"] = htmllib.unescape(meta.get("og:description") or meta.get("description") or "")[:500]
+        raw_title = htmllib.unescape(meta.get("og:title") or p.title or "")
+        info["title"] = _clean_title(raw_title)
+        desc = htmllib.unescape(meta.get("og:description") or meta.get("description") or "")
+        if _is_gmaps(info["final_url"]):
+            # Google 地圖的標題常是「店名 · 地址」；說明常是一句通用英文，要丟掉
+            parts = [x.strip() for x in re.split(r"\s+·\s+", raw_title) if x.strip()]
+            if parts and not re.search(r"google", parts[0], re.I):
+                info.setdefault("name", parts[0])
+                if len(parts) > 1 and not re.search(r"google", parts[-1], re.I):
+                    info["address"] = " ".join(parts[1:])[:200]
+            m = re.search(r"([1-5](?:\.\d)?)\s*(?:★|stars?|顆星)", desc)
+            if m:
+                info["rating"] = float(m.group(1))
+            elif "★" in desc:
+                info["rating"] = float(desc.count("★"))  # ★★★★☆ → 4
+        if _generic_desc(desc):
+            desc = ""
+        info["description"] = desc[:500]
         info["site"] = meta.get("og:site_name", "")
         info["text"] = " ".join(p.text)[:3000]
         for k in ("address", "hours", "price", "phone", "rating", "type"):
@@ -2226,6 +2319,13 @@ def scrape_place(url: str) -> dict:
             info["description"] = ld["description"]
     if not info.get("name"):
         info["name"] = info.get("title") or ""
+    return info
+
+
+def scrape_and_enrich(url: str, trip: Trip) -> dict:
+    info = scrape_place(url)
+    if not info.get("area") or not info.get("address") or not info.get("hours"):
+        _osm_enrich(info, trip)
     return info
 
 
@@ -2255,19 +2355,19 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
         raise HTTPException(400, "請貼網址")
 
     def work():
-        info = scrape_place(url)
+        info = scrape_and_enrich(url, trip)
         name = (info.get("name") or "").strip()
         rating = info.get("rating")
         base = {
             "name": name[:120], "kind": _guess_kind(" ".join(str(info.get(k) or "") for k in ("type", "title", "description", "name"))),
-            "area": "", "tags": [], "priority": 2, "status": "want", "est_cost": None, "cost_local": False,
+            "area": str(info.get("area") or "")[:40], "tags": [], "priority": 2, "status": "want", "est_cost": None, "cost_local": False,
             "duration_min": None, "open_hours": str(info.get("hours") or "")[:120], "indoor": False,
             "rating": rating if rating is not None and 0 <= rating <= 5 else None,
             "url": url, "address": str(info.get("address") or "")[:200],
             "note": str(info.get("description") or "")[:200], "lat": info.get("lat"), "lon": info.get("lon"),
         }
         if d.use_ai and d.provider in ("gpt", "claude") and (name or info.get("text") or info.get("description")):
-            facts = {k: info.get(k) for k in ("name", "title", "site", "description", "address", "hours", "price", "phone", "rating") if info.get(k)}
+            facts = {k: info.get(k) for k in ("name", "title", "site", "description", "address", "area", "hours", "price", "phone", "rating") if info.get(k)}
             prompt = (
                 "你是旅遊規劃助手，用繁體中文。使用者貼了一個地點的網址，下面是從網頁讀到的資料，"
                 f"請整理成「想去的地方」的一筆。旅程目的地：{trip.destination or '（未填）'}；當地幣別：{trip.currency}。\n"
@@ -2276,7 +2376,10 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
                 "規則：name 用地點本身的名稱（不要整句文章標題）；kind 只能是 spot、food、shopping、activity、other；"
                 "area 寫所在區域；tags 從這些挑：室內、戶外、免費、夜景、拍照、親子、排隊名店、需預約、雨天OK、在地人推薦；"
                 "est_cost 每人大約花費（數字，不知道 null），currency 幣別；duration_min 建議停留分鐘；open_hours 營業時間；"
-                "indoor 室內 true；address 地址（網頁有才寫）；note 一句話重點（必點、特色、注意事項）。不知道的欄位給 null 或空字串，不要亂編。\n"
+                "indoor 室內 true；address 地址（網頁有才寫）。"
+                "open_hours：網頁有就用；沒有但你確定知道這間（知名店家、景點）的營業時間也可以填，不確定就留空。"
+                "note：用繁體中文寫一句重點（招牌菜、特色、要不要排隊／訂位），網頁是英文或其他語言要翻成繁體中文。"
+                "所有文字都用繁體中文。不知道的欄位給 null 或空字串，不要亂編。\n"
                 "只輸出一個 JSON 物件，不要任何說明、不要 ``` 標記，格式：\n"
                 '{"name":"","kind":"food","area":"","tags":[],"est_cost":null,"currency":"","duration_min":null,'
                 '"open_hours":"","indoor":false,"address":"","note":""}'
@@ -2287,10 +2390,10 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
             except HTTPException:
                 ai = None  # AI 失敗就用讀到的資料
             if ai:
-                for k in ("kind", "area", "tags", "est_cost", "cost_local", "duration_min", "indoor"):
+                for k in ("kind", "tags", "est_cost", "cost_local", "duration_min", "indoor", "note"):
                     if ai.get(k) not in (None, "", []):
                         base[k] = ai[k]
-                for k in ("name", "open_hours", "address", "note"):
+                for k in ("name", "area", "open_hours", "address"):
                     if not base.get(k) and ai.get(k):
                         base[k] = ai[k]
                 if ai.get("name") and len(base["name"]) > 30:  # 讀到的是一長串文章標題 → 用 AI 整理的名稱
