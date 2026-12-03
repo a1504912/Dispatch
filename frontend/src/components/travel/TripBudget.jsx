@@ -82,6 +82,9 @@ export default function TripBudget({ trip, onChange, reload }) {
   const emojiOf = (name) => cats.find((c) => c.name === name)?.emoji || "📦";
   const catRows = [...new Set([...Object.keys(split), ...Object.keys(s.spent_by_cat)])];
   const total = s.spent + s.planned;
+  // 有替分類設預算 → 總預算就是各分類加總（打字時即時跟著變）；沒設才用手填的總額
+  const splitSum = Object.values(split).reduce((a, v) => a + (Number(v) > 0 ? Number(v) : 0), 0);
+  const fromSplit = splitSum > 0;
   const left = trip.budget ? trip.budget - total : null;
   const today = new Date().toISOString().slice(0, 10);
   const defaultDate = trip.start_date && today >= trip.start_date && today <= (trip.end_date || trip.start_date) ? today : today;
@@ -91,10 +94,17 @@ export default function TripBudget({ trip, onChange, reload }) {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className={`${card} p-3`}>
           <p className="text-xs text-slate-400">總預算</p>
-          <div className="flex items-center gap-1">
-            <span className="text-slate-400">$</span>
-            <input type="number" value={budget} onChange={(e) => setBudget(e.target.value)} onBlur={() => Number(budget || 0) !== Number(trip.budget || 0) && saveBudget({ budget: budget === "" ? null : Number(budget) })} placeholder="設定" className="w-full bg-transparent text-xl font-black text-slate-900 outline-none" />
-          </div>
+          {fromSplit ? (
+            <>
+              <p className="text-xl font-black text-slate-900">{money(splitSum)}</p>
+              <p className="text-[10px] text-slate-400">＝下面各分類預算加總</p>
+            </>
+          ) : (
+            <div className="flex items-center gap-1">
+              <span className="text-slate-400">$</span>
+              <input type="number" value={budget} onChange={(e) => setBudget(e.target.value)} onBlur={() => Number(budget || 0) !== Number(trip.budget || 0) && saveBudget({ budget: budget === "" ? null : Number(budget) })} placeholder="設定" className="w-full bg-transparent text-xl font-black text-slate-900 outline-none" />
+            </div>
+          )}
         </div>
         <div className={`${card} p-3`}>
           <p className="text-xs text-slate-400">{s.advanced > 0 ? "我自己花的" : `已花（${trip.txs.length} 筆記帳）`}</p>

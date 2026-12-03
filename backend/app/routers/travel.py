@@ -427,7 +427,7 @@ def _summary(trip: Trip, items: list[TripItem], stays: list[TripStay], txs: list
         "planned": round(planned, 2),
         "planned_by_kind": {k: round(v, 2) for k, v in planned_by_kind.items()},
         "stays_planned": round(stays_planned, 2),
-        "budget": trip.budget,
+        "budget": _eff_budget(trip),
         "budget_split": _loads(trip.budget_split, {}),
         "per_person": round(spent / max(1, trip.travelers or 1), 2),
         "checks_done": sum(1 for c in checks if c.done),
@@ -454,7 +454,7 @@ def _trip_base(trip: Trip, today: date) -> dict:
     return {
         "id": trip.id, "name": trip.name, "destination": trip.destination, "emoji": trip.emoji,
         "start_date": _iso(trip.start_date), "end_date": _iso(trip.end_date), "days": days, "status": trip.status,
-        "budget": trip.budget, "budget_split": _loads(trip.budget_split, {}), "currency": trip.currency,
+        "budget": _eff_budget(trip), "budget_split": _loads(trip.budget_split, {}), "currency": trip.currency,
         "fx_rate": trip.fx_rate, "travelers": trip.travelers, "lat": trip.lat, "lon": trip.lon,
         "country": trip.country, "event_id": trip.event_id, "notebook_id": trip.notebook_id,
         "sync_items": trip.sync_items, "active_plan_id": trip.active_plan_id, "note": trip.note,
@@ -578,6 +578,13 @@ class TripIn(BaseModel):
     link_event_id: Optional[int] = None  # 用行事曆上已經有的行程（不另外建，原本連過去的記帳直接算進來）
 
 
+def _eff_budget(trip: Trip):
+    """總預算：有替分類設預算就是各分類加總（以明細為準），沒有才用手填的總額。"""
+    split = _loads(trip.budget_split, {})
+    tot = sum(float(v) for v in split.values() if isinstance(v, (int, float)) and v > 0) if isinstance(split, dict) else 0
+    return round(tot, 2) if tot > 0 else trip.budget
+
+
 def _apply_trip(trip: Trip, p: TripIn) -> None:
     name = p.name.strip()
     if not name:
@@ -598,6 +605,7 @@ def _apply_trip(trip: Trip, p: TripIn) -> None:
             if str(k).strip() and n and n > 0:
                 clean[str(k).strip()[:30]] = n
         trip.budget_split = json.dumps(clean, ensure_ascii=False)
+    trip.budget = _eff_budget(trip)
     trip.currency = (p.currency or "TWD").upper()[:5]
     trip.fx_rate = p.fx_rate if p.fx_rate and p.fx_rate > 0 else None
     if trip.currency == "TWD":
@@ -1510,7 +1518,7 @@ def event_map(session: Session = Depends(get_session)):
         cd = _countdown(t, today)
         brief.append({"id": t.id, "name": t.name, "emoji": t.emoji, "destination": t.destination,
                       "start_date": _iso(t.start_date), "end_date": _iso(t.end_date), "event_id": t.event_id,
-                      "budget": t.budget, "countdown": cd})
+                      "budget": _eff_budget(t), "countdown": cd})
     return {"events": m, "trips": brief}
 
 
@@ -1994,7 +2002,7 @@ def ai_advice(trip_id: int, d: AdviceIn, session: Session = Depends(get_session)
         extra = "請檢查目前主方案：時間夠不夠、順不順路、有沒有漏掉必去的、營業時間有沒有問題，給具體修改建議。"
     elif d.topic == "budget":
         txs = _trip_txs(session, trip)
-        extra = (f"總預算：{trip.budget or '未設'} 台幣；已花：{round(sum(_tx_cost(t) for t in txs))} 台幣。"
+        extra = (f"總預算：{_eff_budget(trip) or '未設'} 台幣；已花：{round(sum(_tx_cost(t) for t in txs))} 台幣。"
                  "請估算這趟大概要花多少（交通、住宿、餐飲、門票、購物），並給省錢建議。")
     full = (
         "你是貼心又專業的旅遊顧問，用繁體中文、條列重點回答，不要太長。\n" + _context(session, trip) + "\n\n"

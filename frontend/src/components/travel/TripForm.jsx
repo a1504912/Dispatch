@@ -195,7 +195,11 @@ export default function TripForm({ initial, onClose, onSaved }) {
         </div>
         <div className="col-span-2">
           <Label hint="台幣">總預算</Label>
-          <input type="number" value={f.budget} onChange={(e) => set({ budget: e.target.value })} placeholder="例：40000" className={field} />
+          {isEdit && Object.values(initial.budget_split || {}).some((v) => Number(v) > 0) ? (
+            <p className={`${field} text-slate-500`}>${Number(initial.budget || 0).toLocaleString()}（各分類預算加總，到「預算」分頁改）</p>
+          ) : (
+            <input type="number" value={f.budget} onChange={(e) => set({ budget: e.target.value })} placeholder="例：40000" className={field} />
+          )}
         </div>
       </div>
 
