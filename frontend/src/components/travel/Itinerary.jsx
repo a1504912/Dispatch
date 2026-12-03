@@ -16,7 +16,7 @@ import {
 } from "../../api/travel";
 import { weatherIcon } from "../../api/weather";
 import TripMap from "./TripMap.jsx";
-import { hotelsOf, planDayOrder } from "./route";
+import { hotelsOf, planDayOrder, staysOfDay } from "./route";
 import { dayRouteUrl, mapSearchUrl, tripDays, tripWeather } from "../../travelGeo";
 import {
   AIBusy,
@@ -586,6 +586,12 @@ export default function Itinerary({ trip, onChange, goTab }) {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <button onClick={() => setForm({ initial: { day: d, plan_id: plan.id } })} className={`${btnSoft} px-2.5 py-1 text-xs`}>＋ 新增</button>
                 <button onClick={() => setPicker({ day: d })} className={`${btnSoft} px-2.5 py-1 text-xs`}>📍 從想去的地方加</button>
+                {d && staysOfDay(trip, d).map((st) => (
+                  <button key={st.id} onClick={() => setForm({ initial: { day: d, plan_id: plan.id, kind: "hotel", title: `回飯店（${st.hotel}）`, address: st.address || "" } })}
+                    className={`${btnSoft} px-2.5 py-1 text-xs`} title="中途回飯店（放行李、休息），填個時間就會排進去；路線圖、順路排會把它當成固定點">
+                    🏨 回飯店{staysOfDay(trip, d).length > 1 ? `（${st.hotel}）` : ""}
+                  </button>
+                ))}
               </div>
             </div>
           );

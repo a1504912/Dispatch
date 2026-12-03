@@ -4,7 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { geocodeTrip, getTrip, setCoords, waitJob } from "../../api/travel";
 import { dayRouteUrl, mapSearchUrl, tripDays } from "../../travelGeo";
 import { KINDS, card, errMsg, md, wd } from "./ui";
-import { hotelsOf, km, planDayOrder } from "./route";
+import { hotelsOf, itemLL, km, planDayOrder } from "./route";
 
 // 路線圖：每天一個顏色，照時間順序編號、連線；住宿 🏨；還沒排的地點灰色。
 // 座標從地址查（OpenStreetMap，免費），查不準可以拖曳圖釘、或點地圖放位置。
@@ -49,7 +49,7 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
         const list = items.filter((i) => i.day === d).sort((a, b) => (a.start_time || "99").localeCompare(b.start_time || "99") || a.sort - b.sort);
         list.forEach((it, k) => {
           const place = it.place_id ? placeById[it.place_id] : null;
-          const ll = pos(it) || (place ? pos(place) : null);
+          const ll = itemLL(trip, it, placeById); // 「回飯店」用飯店的位置
           const s = { kind: place && it.lat == null ? "place" : "item", id: place && it.lat == null ? place.id : it.id, name: it.title, day: d, di, time: it.start_time, num: k + 1, color: DAY_COLORS[di % DAY_COLORS.length], ll, addr: it.address || place?.address || "", itemKind: it.kind };
           (ll ? stops : missing).push(s);
         });
@@ -138,7 +138,7 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
       shown.forEach((s) =>
         addMarker(
           s,
-          pin(s.num, s.color),
+          pin(s.itemKind === "hotel" ? "🏨" : s.num, s.color),
           `<div style="min-width:160px"><div style="font-size:11px;color:${s.color};font-weight:800">Day ${s.di + 1}・${md(s.day)}（${wd(s.day)}）#${s.num}</div><div style="font-weight:700;margin:2px 0">${s.time ? `${esc(s.time)} ` : ""}${KINDS[s.itemKind]?.emoji || ""} ${esc(s.name)}</div>${s.addr ? `<div style="font-size:11px;color:#64748b">${esc(s.addr)}</div>` : ""}${gmap(s)}</div>`
         )
       );
