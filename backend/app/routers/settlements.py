@@ -142,7 +142,11 @@ def _make_ledger_tx(session: Session, payload: SettlementCreate, member_name: st
             return [t.id for t in txs]
     else:
         # 你還對方錢（出帳）
-        if payload.method in ("expense", "offset"):
+        if payload.method == "pay":
+            # 朋友先付的那一份當初已經記成支出了，還錢只是錢從帳戶轉出去（不再算一次支出）
+            tx = Transaction(kind="transfer", amount=payload.amount, category="分帳還款",
+                             note=note, date=payload.date, account_id=payload.account_id, to_account_id=None)
+        elif payload.method in ("expense", "offset"):
             tx = Transaction(kind="expense", amount=payload.amount, category="分帳還款",
                              note=note, date=payload.date, account_id=payload.account_id)
     if tx is None:

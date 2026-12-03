@@ -30,3 +30,10 @@ export async function deleteSplitBill(id) {
   }
   await client.delete(`/api/splitbills/${id}`);
 }
+
+// 扣掉還款後，我欠誰／誰欠我（記帳首頁的「待還」提示）
+export async function getSplitSummary() {
+  if (SUPABASE_MODE || LOCAL_MODE) return { i_owe: 0, owed_to_me: 0, people: [] };
+  const { data } = await client.get("/api/splitbills/summary");
+  return data;
+}

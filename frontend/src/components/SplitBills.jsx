@@ -217,7 +217,15 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
 
           {/* 參與者 + 分攤 */}
           <div className="space-y-1.5">
-            <p className="text-xs font-bold text-slate-500">參與的人（勾選）</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-500">這筆錢算誰的（勾選要分攤的人）</p>
+              {payer !== "self" && (
+                <button type="button" onClick={() => { setChecked({ self: true }); setMethod("equal"); }}
+                  className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100">
+                  💡 {nameOf(payer)} 幫我墊（全部算我的）
+                </button>
+              )}
+            </div>
             {everyone.map((w) => (
               <div key={w} className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5">
                 <input type="checkbox" checked={!!checked[w]} onChange={(e) => setChecked({ ...checked, [w]: e.target.checked })} className="h-4 w-4 accent-indigo-600" />
@@ -239,6 +247,33 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
             分攤合計 {money(shareSum)} / 總額 {money(totalNum)}
             {exactMismatch && "（需相符才能儲存）"}
           </p>
+
+          {/* 存下去會變成怎樣：先講清楚誰欠誰，避免勾錯 */}
+          {totalNum > 0 && parts.length > 0 && (() => {
+            if (payer === "self") {
+              const owe = parts.filter((p) => p !== "self" && (shares[p] || 0) > 0);
+              return owe.length ? (
+                <div className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-100">
+                  存檔後：{owe.map((p) => `${nameOf(p)} 欠你 ${money(shares[p])}`).join("、")}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
+                  ⚠ 只有你自己分攤，存了也沒有人欠錢。要別人還你的話，請勾他。
+                </div>
+              );
+            }
+            const mine = checked.self ? shares.self || 0 : 0;
+            return mine > 0 ? (
+              <div className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-100">
+                存檔後：<b>你要還 {nameOf(payer)} {money(mine)}</b>
+                <p className="mt-0.5 text-xs text-rose-600/80">你那一份會自動記成這天的一筆支出（算進本月支出和預算，不扣帳戶）；之後還錢時才從帳戶轉出。</p>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
+                ⚠ 你沒有勾「你」，這筆跟你無關，不會產生欠款。如果是 {nameOf(payer)} 幫你代墊，請勾「你」，或按上面的「全部算我的」。
+              </div>
+            );
+          })()}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-4">
@@ -270,7 +305,7 @@ function SettleModal({ target, accounts, items = [], onClose, onSaved }) {
   }
   const pickedIds = billItems.filter((it) => picked.has(it.id)).map((it) => it.id);
   const [date, setDate] = useState(todayStr());
-  const [method, setMethod] = useState(dir === "in" ? "income" : "expense");
+  const [method, setMethod] = useState(dir === "in" ? "income" : "pay");
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? null);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(null); // 沖銷支出會扣回哪些分類
@@ -291,7 +326,8 @@ function SettleModal({ target, accounts, items = [], onClose, onSaved }) {
     ["none", "不記帳", "只把帳清掉，不進記帳"],
   ];
   const outMethods = [
-    ["expense", "記為支出", "你付出的錢記一筆支出"],
+    ["pay", "從帳戶付出", "錢從帳戶轉出去；你那份當初已記成支出，不會重算"],
+    ["expense", "記為支出", "舊的分帳（你那份沒有先記成支出）才用"],
     ["none", "不記帳", "只把帳清掉，不進記帳"],
   ];
   const methods = dir === "in" ? inMethods : outMethods;
@@ -838,7 +874,7 @@ export default function SplitBills({ expenseCats = [] }) {
           ) : (
             <div className="divide-y divide-slate-50">
               {paysShown.map((st) => {
-                const methodLabel = { income: "記收入", offset: "沖銷支出", expense: "記支出", none: "未記帳" }[st.method] || "";
+                const methodLabel = { income: "記收入", offset: "沖銷支出", expense: "記支出", pay: "帳戶付出", none: "未記帳" }[st.method] || "";
                 const ids = parseIds(st.bill_ids);
                 const titles = ids.map((id) => bills.find((b) => b.id === id)?.title).filter(Boolean);
                 return (

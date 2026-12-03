@@ -99,6 +99,8 @@ export default function TransactionModal({ open, initial, categories = [], txs =
       to_account_id: initial?.to_account_id ?? null,
       event_id: initial?.event_id ?? null,
       installments: initial?.installments ?? 1,
+      // 朋友先付、自動記的「我那一份」：還沒付錢，不扣任何帳戶，編輯時也不要自動補帳戶
+      owed: !!(initial?.id && initial?.split_bill_id && initial?.account_id == null && initial?.kind === "expense"),
     });
     setSplitOn(false);
     setMethod("equal");
@@ -109,7 +111,7 @@ export default function TransactionModal({ open, initial, categories = [], txs =
         setAccounts(accs);
         setForm((f) => {
           if (!f) return f;
-          if (f.account_id) return f;
+          if (f.account_id || f.owed) return f;
           // 預設選第一個「可用帳戶」（沒有子帳戶的類型，或某個子帳戶）
           const usable = accs.filter((a) => a.parent_id || !accs.some((x) => x.parent_id === a.id));
           const first = usable.find((a) => !a.exclude_from_total) || usable[0];
@@ -434,6 +436,11 @@ export default function TransactionModal({ open, initial, categories = [], txs =
           ) : (
             <div>
               <p className="mb-1 text-xs font-bold text-slate-500">帳戶</p>
+              {form.owed && !form.account_id && (
+                <p className="mb-1.5 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-700 ring-1 ring-amber-100">
+                  🤝 這筆是朋友先幫你付的，錢還沒從你的帳戶出去，所以不扣帳戶。還錢請到「分帳」按還款。
+                </p>
+              )}
               {/* 帳戶類型：整齊格子，並顯示各自餘額 */}
               <div className="grid grid-cols-3 gap-1.5">
                 {visibleTop.map((a) => {

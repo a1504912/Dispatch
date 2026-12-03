@@ -191,6 +191,14 @@ def init_db() -> None:
     except Exception as exc:  # noqa: BLE001
         print("merge tiny offsets skipped:", str(exc)[:200])
 
+    # 以前「朋友先付」的分帳補記我那一份的支出（只跑一次）
+    try:
+        from app.routers.splitbills import backfill_owed_txs
+
+        backfill_owed_txs()
+    except Exception as exc:  # noqa: BLE001
+        print("owed tx backfill skipped:", str(exc)[:200])
+
 
 DEFAULT_LEDGER_CATEGORIES = [
     ("expense", "餐飲", "🍜"),

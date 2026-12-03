@@ -17,6 +17,7 @@ import LedgerAIModal from "../components/LedgerAIModal.jsx";
 import LedgerSearch from "../components/LedgerSearch.jsx";
 import QuickLedger from "../components/QuickLedger.jsx";
 import { quickEntries } from "../api/ledger";
+import { getSplitSummary } from "../api/splitbills";
 
 const emojiFrom = (cats, kind, name) =>
   cats.find((c) => c.kind === kind && c.name === name)?.emoji ||
@@ -101,6 +102,12 @@ export default function Ledger() {
     if (NO_BACKEND) return;
     quickEntries().then((es) => setQuickPending(es.filter((e) => e.status === "pending").length)).catch(() => {});
   }, [quickOpen, txs]);
+  // 分帳待還：扣掉還款後我欠朋友／朋友欠我多少（記錄頁上方提示，切回記錄或資料變動就重抓）
+  const [splitSum, setSplitSum] = useState(null);
+  useEffect(() => {
+    if (NO_BACKEND || tab !== "records") return;
+    getSplitSummary().then(setSplitSum).catch(() => setSplitSum(null));
+  }, [tab, txs]);
   const [aiOpen, setAiOpen] = useState(false); // AI 記帳（截圖／打字）
   const [aiFile, setAiFile] = useState(null);
 
@@ -140,6 +147,12 @@ export default function Ledger() {
     loadBudgets();
     loadAccounts();
   }, []);
+  // 從分帳等分頁切回記錄：那邊可能新增了記帳（朋友代墊自動記的那份、還款），重抓一次
+  const [prevTab, setPrevTab] = useState(tab);
+  if (prevTab !== tab) {
+    setPrevTab(tab);
+    if (tab === "records" && prevTab !== "records") setTimeout(load, 0);
+  }
 
   // 記帳頁任何地方 Ctrl+V 貼截圖 → 直接開 AI 記帳（其他視窗開著時不搶）
   useEffect(() => {
@@ -518,6 +531,33 @@ export default function Ledger() {
           <StatChip label="本月收入" value={income} tone="income" onClick={() => openStat("本月收入", "income", null)} />
         </div>
 
+        {/* 分帳：還欠朋友多少（朋友先付的那份已經算進支出／預算了，這裡提醒還要付出去的錢） */}
+        {splitSum && (splitSum.i_owe > 0 || splitSum.owed_to_me > 0) && (
+          <button onClick={() => setTab("split")}
+            className="flex w-full items-center gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-left text-sm shadow-sm ring-1 ring-slate-100 transition hover:ring-indigo-200">
+            <span className="text-lg">🤝</span>
+            <span className="min-w-0 flex-1 truncate">
+              {splitSum.i_owe > 0 && (
+                <>
+                  <span className="text-slate-500">待還朋友 </span>
+                  <b className="text-rose-600">{money(splitSum.i_owe)}</b>
+                  <span className="text-xs text-slate-400">
+                    （{splitSum.people.filter((p) => p.net < 0).map((p) => `${p.name} ${money(-p.net)}`).join("、")}）
+                  </span>
+                </>
+              )}
+              {splitSum.i_owe > 0 && splitSum.owed_to_me > 0 && <span className="text-slate-300">　·　</span>}
+              {splitSum.owed_to_me > 0 && (
+                <>
+                  <span className="text-slate-500">別人欠你 </span>
+                  <b className="text-emerald-600">{money(splitSum.owed_to_me)}</b>
+                </>
+              )}
+            </span>
+            <span className="text-slate-300">›</span>
+          </button>
+        )}
+
         {/* 載具發票 */}
         {!NO_BACKEND && (
           <div className="space-y-2">
@@ -615,14 +655,16 @@ export default function Ledger() {
                         </span>
                         <button onClick={() => startEdit(t)} className="min-w-0 flex-1 text-left">
                           <p className="truncate text-sm font-semibold text-slate-800">
-                            {t.kind === "transfer" ? "轉帳" : t.kind === "adjust" ? "餘額校正" : t.category}
+                            {t.kind === "transfer" ? (!t.to_account_id && t.category ? t.category : "轉帳") : t.kind === "adjust" ? "餘額校正" : t.category}
                             {t.subcategory && (
                               <span className="font-normal text-slate-400"> · {t.subcategory}</span>
                             )}
                             {refund && <span className="ml-1.5 rounded bg-emerald-50 px-1 py-0.5 align-middle text-[10px] font-bold text-emerald-600">退款</span>}
                             {t.kind === "income" && t.amount < 0 && <span className="ml-1.5 rounded bg-rose-50 px-1 py-0.5 align-middle text-[10px] font-bold text-rose-500">沖銷</span>}
                             {t.installments > 1 && <span className="ml-1.5 rounded bg-indigo-50 px-1 py-0.5 align-middle text-[10px] font-bold text-indigo-600" title="信用卡分期">分 {t.installments} 期</span>}
-                            {t.split_bill_id && <span className="ml-1" title="有分帳">🧾</span>}
+                            {t.split_bill_id && (t.kind === "expense" && t.account_id == null
+                              ? <span className="ml-1.5 rounded bg-amber-50 px-1 py-0.5 align-middle text-[10px] font-bold text-amber-700" title="朋友先付，我的那一份（不扣帳戶）">朋友代墊</span>
+                              : <span className="ml-1" title="有分帳">🧾</span>)}
                             {t.event_id && <span className="ml-0.5" title="連結行程">✈️</span>}
                           </p>
                           {(accLabel(t) || t.note) && (
