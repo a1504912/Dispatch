@@ -97,8 +97,9 @@ export default function TripBudget({ trip, onChange, reload }) {
           </div>
         </div>
         <div className={`${card} p-3`}>
-          <p className="text-xs text-slate-400">已花（{trip.txs.length} 筆記帳）</p>
+          <p className="text-xs text-slate-400">{s.advanced > 0 ? "我自己花的" : `已花（${trip.txs.length} 筆記帳）`}</p>
           <p className="text-xl font-black text-rose-500">{money(s.spent)}</p>
+          {s.advanced > 0 && <p className="text-[10px] text-slate-400">實際刷 {money(s.paid_total)}，其中幫別人代墊 {money(s.advanced)}</p>}
         </div>
         <div className={`${card} p-3`}>
           <p className="text-xs text-slate-400">預計還會花</p>
@@ -199,6 +200,7 @@ export default function TripBudget({ trip, onChange, reload }) {
           <button onClick={() => setTx({ initial: { kind: "expense", date: defaultDate, event_id: trip.event_id } })} disabled={!trip.event_id} className={`${btnPrimary} px-3 py-1.5 text-xs`}>＋ 記一筆</button>
         </div>
         {!trip.event_id && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">設定旅程日期後會在行事曆建行程，記帳才能連到這趟。</p>}
+        {s.advanced > 0 && <p className="mb-2 rounded-lg bg-sky-50 px-3 py-1.5 text-[11px] text-sky-700">有分帳的記帳只算你自己負擔的那一份（別人的部分是代墊，到「記帳 → 分帳」收款）。</p>}
         {trip.txs.length === 0 ? (
           <p className="py-4 text-center text-xs leading-relaxed text-slate-400">
             還沒有記帳。在記帳頁「所屬行程」選這趟就會出現；旅遊期間記帳會自動帶入。
@@ -215,7 +217,14 @@ export default function TripBudget({ trip, onChange, reload }) {
                   {emojiOf(t.category)} {t.category}{t.subcategory && `・${t.subcategory}`}
                   {t.note && <span className="text-slate-400">｜{t.note}</span>}
                 </button>
-                <b className={`shrink-0 tabular-nums ${costOf(t) < 0 ? "text-emerald-600" : "text-slate-800"}`}>{money(costOf(t))}</b>
+                {t.my_share != null && Math.abs(t.my_share - costOf(t)) >= 1 ? (
+                  <span className="shrink-0 text-right leading-tight" title="有分帳：預算只算你負擔的部分">
+                    <b className="block tabular-nums text-slate-800">{money(t.my_share)}</b>
+                    <span className="block text-[10px] text-slate-400">整筆 {money(costOf(t))}・代墊 {money(costOf(t) - t.my_share)}</span>
+                  </span>
+                ) : (
+                  <b className={`shrink-0 tabular-nums ${costOf(t) < 0 ? "text-emerald-600" : "text-slate-800"}`}>{money(costOf(t))}</b>
+                )}
                 <button onClick={async () => window.confirm("把這筆從這趟移除？（記帳本身不會刪）") && onChange(await linkTxs(trip.id, [t.id], true))} className="shrink-0 px-1 text-xs text-slate-300 hover:text-rose-500 sm:opacity-0 sm:group-hover:opacity-100" title="從這趟移除">✕</button>
               </div>
             ))}

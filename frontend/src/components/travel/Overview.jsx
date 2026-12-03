@@ -194,7 +194,8 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
         {/* 預算 */}
         <button onClick={() => goTab("budget")} className={`${card} block w-full text-left transition hover:ring-indigo-200`}>
           <p className="mb-1 text-sm font-black text-slate-700">💰 預算</p>
-          <p className="text-2xl font-black text-slate-900">{money(s.spent)}<span className="ml-1 text-xs font-medium text-slate-400">已花</span></p>
+          <p className="text-2xl font-black text-slate-900">{money(s.spent)}<span className="ml-1 text-xs font-medium text-slate-400">{s.advanced > 0 ? "我自己花的" : "已花"}</span></p>
+          {s.advanced > 0 && <p className="text-[11px] text-slate-400">另外幫別人代墊 {money(s.advanced)}</p>}
           <p className="text-xs text-slate-500">
             預計還會花 {money(s.planned)}{trip.budget ? `・預算 ${money(trip.budget)}` : ""}
           </p>

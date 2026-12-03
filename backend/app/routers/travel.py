@@ -27,6 +27,7 @@ from sqlmodel import Session, select
 from app.database import get_session
 from app.models import (
     Category,
+    SplitBill,
     Event,
     Notebook,
     Subtask,
@@ -355,13 +356,47 @@ def _tx_out(t: Transaction) -> dict:
             "split_bill_id": t.split_bill_id}
 
 
-def _summary(trip: Trip, items: list[TripItem], stays: list[TripStay], txs: list[Transaction],
-             checks: list[TripCheck]) -> dict:
-    """預算：實際花費（連到這趟的記帳）＋預計還會花（主方案的預估、已訂還沒記帳的住宿）。"""
-    spent_by_cat: dict[str, float] = {}
-    phase = {"before": 0.0, "during": 0.0, "after": 0.0}
+def my_costs(session: Session, txs: list[Transaction]) -> dict[int, float]:
+    """每筆記帳「我自己負擔」多少：有分帳（記帳時快速分攤、我先付）的只算我那一份，其他是幫別人代墊。"""
+    ids = {t.split_bill_id for t in txs if t.split_bill_id}
+    bills = {b.id: b for b in session.exec(select(SplitBill).where(SplitBill.id.in_(ids))).all()} if ids else {}
+    # 在「分帳」頁另外建的分帳（沒跟記帳綁在一起）：同一天、同金額、我先付的就當成同一筆
+    loose = [t for t in txs if not t.split_bill_id and t.kind == "expense" and (t.amount or 0) > 0]
+    by_day: dict = {}
+    if loose:
+        days = {t.date for t in loose}
+        for b in session.exec(select(SplitBill).where(SplitBill.payer == "self", SplitBill.date.in_(days))).all():
+            by_day.setdefault(b.date, []).append(b)
+    used: set[int] = set()
+    out: dict[int, float] = {}
     for t in txs:
         c = _tx_cost(t)
+        b = bills.get(t.split_bill_id)
+        if not b and t in loose:
+            b = next((x for x in by_day.get(t.date, []) if x.id not in used and abs(float(x.total or 0) - float(t.amount)) < 1), None)
+            if b:
+                used.add(b.id)
+        if b and t.kind == "expense" and c > 0 and b.payer == "self" and b.total:
+            try:
+                shares = json.loads(b.shares or "[]")
+            except ValueError:
+                shares = []
+            mine = sum(float(x.get("value") or 0) for x in shares if isinstance(x, dict) and str(x.get("who")) == "self")
+            out[t.id] = round(c * mine / float(b.total), 2)  # 記帳金額跟分帳總額不同時照比例
+        else:
+            out[t.id] = c
+    return out
+
+
+def _summary(trip: Trip, items: list[TripItem], stays: list[TripStay], txs: list[Transaction],
+             checks: list[TripCheck], mine: dict[int, float] | None = None) -> dict:
+    """預算：實際花費（連到這趟的記帳，有分帳的只算我負擔的）＋預計還會花（主方案的預估、已訂還沒記帳的住宿）。"""
+    mine = mine or {}
+    spent_by_cat: dict[str, float] = {}
+    phase = {"before": 0.0, "during": 0.0, "after": 0.0}
+    paid_total = sum(_tx_cost(t) for t in txs)
+    for t in txs:
+        c = mine.get(t.id, _tx_cost(t))
         if not c:
             continue
         spent_by_cat[t.category or "其他"] = spent_by_cat.get(t.category or "其他", 0.0) + c
@@ -385,6 +420,8 @@ def _summary(trip: Trip, items: list[TripItem], stays: list[TripStay], txs: list
     planned = sum(planned_by_kind.values()) + stays_planned
     return {
         "spent": round(spent, 2),
+        "paid_total": round(paid_total, 2),  # 實際刷出去的（含幫別人代墊）
+        "advanced": round(paid_total - spent, 2),  # 幫別人代墊、之後會收回的
         "spent_by_cat": {k: round(v, 2) for k, v in sorted(spent_by_cat.items(), key=lambda x: -x[1])},
         "phase": {k: round(v, 2) for k, v in phase.items()},
         "planned": round(planned, 2),
@@ -440,6 +477,7 @@ def _detail(session: Session, trip: Trip) -> dict:
     checks = sorted(_all(session, TripCheck, trip.id), key=lambda c: (c.sort, c.id))
     files = sorted(_all(session, TripFile, trip.id), key=lambda f: f.id)
     txs = _trip_txs(session, trip)
+    mine = my_costs(session, txs)
     photos: dict[tuple[str, int], list[TripFile]] = {}
     for f in files:
         if f.owner in ("stay", "place") and f.owner_id:
@@ -452,8 +490,8 @@ def _detail(session: Session, trip: Trip) -> dict:
         "stays": [_stay_out(trip, s, photos.get(("stay", s.id), [])) for s in stays],
         "checks": [{"id": c.id, "title": c.title, "section": c.section, "done": c.done, "sort": c.sort} for c in checks],
         "files": [_file_out(f) for f in files if f.owner == "trip"],
-        "txs": [_tx_out(t) for t in txs],
-        "summary": _summary(trip, items, stays, txs, checks),
+        "txs": [{**_tx_out(t), "my_share": mine.get(t.id)} for t in txs],
+        "summary": _summary(trip, items, stays, txs, checks, mine),
         "event_exists": bool(trip.event_id and session.get(Event, trip.event_id)),
         "notebook_exists": bool(trip.notebook_id and session.get(Notebook, trip.notebook_id)),
     })
@@ -484,9 +522,11 @@ def list_trips(session: Session = Depends(get_session)):
             ev_trip[it.event_id] = it.trip_id
     spent: dict[int, float] = {}
     if ev_trip:
-        for tx in session.exec(select(Transaction).where(Transaction.event_id.in_(list(ev_trip)))).all():
+        all_tx = session.exec(select(Transaction).where(Transaction.event_id.in_(list(ev_trip)))).all()
+        mine = my_costs(session, all_tx)
+        for tx in all_tx:
             tid = ev_trip.get(tx.event_id)
-            spent[tid] = spent.get(tid, 0.0) + _tx_cost(tx)
+            spent[tid] = spent.get(tid, 0.0) + mine.get(tx.id, _tx_cost(tx))
     out = []
     for t in trips:
         tc = [c for c in checks if c.trip_id == t.id]
