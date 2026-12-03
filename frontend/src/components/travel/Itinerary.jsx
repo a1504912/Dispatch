@@ -16,6 +16,7 @@ import {
 } from "../../api/travel";
 import { weatherIcon } from "../../api/weather";
 import TripMap from "./TripMap.jsx";
+import { hotelsOf, planDayOrder } from "./route";
 import { dayRouteUrl, mapSearchUrl, tripDays, tripWeather } from "../../travelGeo";
 import {
   AIBusy,
@@ -441,6 +442,21 @@ export default function Itinerary({ trip, onChange, goTab }) {
     run(reorderItems(trip.id, { ids }));
   }
   const dayList = [...days, ""];
+  const [sorting, setSorting] = useState("");
+  async function sortDay(d, di, p) {
+    const fmt = (v) => (v < 10 ? v.toFixed(1) : Math.round(v));
+    const from = p.hotels.start ? `從「${p.hotels.start.name}」出發` : "";
+    const to = p.hotels.end ? `最後回「${p.hotels.end.name}」` : "";
+    if (!window.confirm(`Day ${di + 1} 照順路排${from || to ? `（${[from, to].filter(Boolean).join("、")}）` : ""}：\n\n${p.names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n直線距離 ${fmt(p.before)} km → ${fmt(p.after)} km\n有時間的項目會照新順序重新分配原本的時段；交通項目不動；沒有座標的不會動（先到路線圖按「用地址找座標」）。`)) return;
+    setSorting(d);
+    try {
+      onChange(await p.apply());
+    } catch (e) {
+      window.alert(errMsg(e));
+    } finally {
+      setSorting("");
+    }
+  }
   // 住宿也顯示在每天的行程裡：已訂的優先；都還沒訂就顯示首選（標「還沒訂」）
   const booked = trip.stays.filter((x) => x.status === "booked" && x.check_in);
   const favs = trip.stays.filter((x) => x.status === "favorite" && x.check_in);
@@ -525,7 +541,10 @@ export default function Itinerary({ trip, onChange, goTab }) {
           if (!d && list.length === 0) return null;
           const w = d && weather?.days?.[d];
           const ic = w ? weatherIcon(w.code) : null;
-          const stops = list.map((i) => i.address || i.title);
+          // 「這天的路線」從飯店出發、最後回飯店
+          const hs = d ? hotelsOf(trip, d) : { start: null, end: null };
+          const stops = [hs.start && `${hs.start.ll[0]},${hs.start.ll[1]}`, ...list.filter((i) => i.kind !== "transport").map((i) => i.address || i.title), hs.end && `${hs.end.ll[0]},${hs.end.ll[1]}`].filter(Boolean);
+          const order = d && plan ? planDayOrder(trip, plan.id, d) : null;
           const outdoorNoBackup = w && !w.ref && (w.rain ?? 0) >= 60 ? list.filter((i) => ["spot", "activity"].includes(i.kind) && !backupsOf(i.id).length && !trip.places.find((p) => p.id === i.place_id)?.indoor) : [];
           return (
             <div key={d || "none"} className={card}>
@@ -535,6 +554,11 @@ export default function Itinerary({ trip, onChange, goTab }) {
                 </p>
                 {ic && <span className={`rounded-full px-2 py-0.5 text-xs ${w.ref ? "bg-slate-50 text-slate-400" : "bg-sky-50 text-sky-700"}`} title={w.ref ? "去年同一天" : "預報"}>{ic.emoji} {Math.round(w.max)}°/{Math.round(w.min)}°{!w.ref && w.rain != null ? ` 💧${w.rain}%` : ""}</span>}
                 <div className="flex-1" />
+                {order && !order.same && (
+                  <button onClick={() => sortDay(d, di, order)} disabled={sorting === d} className="rounded-lg bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100" title="照距離排成最順的路線，從飯店出發、最後回飯店">
+                    {sorting === d ? "排序中…" : "🔀 順路排"}
+                  </button>
+                )}
                 {stops.length >= 2 && <a href={dayRouteUrl(stops, trip.destination)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-indigo-600 hover:underline">🗺 這天的路線</a>}
               </div>
               {outdoorNoBackup.length > 0 && (

@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { geocodeTrip, getTrip, setCoords, waitJob } from "../../api/travel";
 import { dayRouteUrl, mapSearchUrl, tripDays } from "../../travelGeo";
 import { KINDS, card, errMsg, md, wd } from "./ui";
+import { hotelsOf, km, planDayOrder } from "./route";
 
 // 路線圖：每天一個顏色，照時間順序編號、連線；住宿 🏨；還沒排的地點灰色。
 // 座標從地址查（OpenStreetMap，免費），查不準可以拖曳圖釘、或點地圖放位置。
@@ -13,13 +14,6 @@ const TILE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-function km(a, b) {
-  const R = 6371;
-  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
-  const dLon = ((b[1] - a[1]) * Math.PI) / 180;
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos((a[0] * Math.PI) / 180) * Math.cos((b[0] * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
-}
 function pin(label, color, { round = true, faded = false } = {}) {
   return L.divIcon({
     className: "trip-pin",
@@ -132,7 +126,14 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
       const shown = data.stops.filter((s) => day === "all" || s.day === day);
       days.forEach((d, di) => {
         const pts = shown.filter((s) => s.day === d);
-        if (pts.length >= 2) L.polyline(pts.map((s) => s.ll), { color: DAY_COLORS[di % DAY_COLORS.length], weight: 4, opacity: 0.8, dashArray: "1 0" }).addTo(layer);
+        const color = DAY_COLORS[di % DAY_COLORS.length];
+        if (pts.length >= 2) L.polyline(pts.map((s) => s.ll), { color, weight: 4, opacity: 0.8, dashArray: "1 0" }).addTo(layer);
+        // 從飯店出發、最後回飯店：虛線
+        if (pts.length && (day === "all" || day === d)) {
+          const { start, end } = hotelsOf(trip, d);
+          if (start) L.polyline([start.ll, pts[0].ll], { color, weight: 3, opacity: 0.6, dashArray: "6 8" }).addTo(layer);
+          if (end) L.polyline([pts[pts.length - 1].ll, end.ll], { color, weight: 3, opacity: 0.6, dashArray: "6 8" }).addTo(layer);
+        }
       });
       shown.forEach((s) =>
         addMarker(
@@ -157,14 +158,14 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
       fitted.current = key;
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
     }
-  }, [data, day, showOthers, adjust, mode, planId, trip.id, trip.destination, days, onChange]);
+  }, [data, day, showOthers, adjust, mode, planId, trip, days, onChange]);
 
   async function runGeocode() {
     setGeo({ busy: true, elapsed: 0, msg: "" });
     try {
       const r = await waitJob(geocodeTrip(trip.id), (s) => setGeo((g) => ({ ...g, elapsed: s })));
       onChange(await getTrip(trip.id));
-      setGeo({ busy: false, msg: `找到 ${r.found} 個${r.failed.length ? `；找不到：${r.failed.slice(0, 6).join("、")}${r.failed.length > 6 ? "…" : ""}（可以補地址，或點「放到地圖上」）` : ""}` });
+      setGeo({ busy: false, msg: `找到 ${r.found} 個${r.failed.length ? `；找不到：${r.failed.slice(0, 6).join("、")}${r.failed.length > 6 ? "…" : ""}（點地圖上方黃色的名字，再點地圖放位置）` : ""}` });
     } catch (e) {
       setGeo({ busy: false, msg: `查座標失敗：${errMsg(e)}` });
     }
@@ -172,10 +173,29 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
 
   const perDay = days.map((d, di) => {
     const pts = data.stops.filter((s) => s.day === d);
+    const hotels = pts.length ? hotelsOf(trip, d) : { start: null, end: null };
+    const chain = [hotels.start?.ll, ...pts.map((s) => s.ll), hotels.end?.ll].filter(Boolean);
     let dist = 0;
-    for (let i = 1; i < pts.length; i++) dist += km(pts[i - 1].ll, pts[i].ll);
-    return { d, di, n: pts.length, dist, stops: pts };
+    for (let i = 1; i < chain.length; i++) dist += km(chain[i - 1], chain[i]);
+    const nav = [hotels.start && `${hotels.start.ll[0]},${hotels.start.ll[1]}`, ...pts.map((s) => (s.addr ? s.addr : `${s.ll[0]},${s.ll[1]}`)), hotels.end && `${hotels.end.ll[0]},${hotels.end.ll[1]}`].filter(Boolean);
+    return { d, di, n: pts.length, dist, stops: pts, hotels, nav, plan: mode === "itinerary" ? planDayOrder(trip, planId, d) : null };
   });
+  const [sorting, setSorting] = useState("");
+  async function sortDay(x) {
+    const p = x.plan;
+    const from = p.hotels.start ? `從「${p.hotels.start.name}」出發` : "";
+    const to = p.hotels.end ? `最後回「${p.hotels.end.name}」` : "";
+    const fmt = (v) => (v < 10 ? v.toFixed(1) : Math.round(v));
+    if (!window.confirm(`Day ${x.di + 1} 照順路排${from || to ? `（${[from, to].filter(Boolean).join("、")}）` : ""}：\n\n${p.names.map((n, i) => `${i + 1}. ${n}`).join("\n")}\n\n直線距離 ${fmt(p.before)} km → ${fmt(p.after)} km\n有時間的項目會照新順序重新分配原本的時段；交通項目不動。`)) return;
+    setSorting(x.d);
+    try {
+      onChange(await p.apply());
+    } catch (e) {
+      window.alert(errMsg(e));
+    } finally {
+      setSorting("");
+    }
+  }
   const total = data.missing.length + data.stops.length + data.others.length;
 
   return (
@@ -207,6 +227,18 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
       {geo?.msg && <p className="rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600">{geo.msg}</p>}
       {placing && <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">在地圖上點一下，把「{placing.name}」放在那裡　<button onClick={() => setPlacing(null)} className="underline">取消</button></p>}
 
+      {data.missing.length > 0 && (
+        <div className="rounded-lg bg-amber-50/60 px-3 py-2 text-xs text-slate-600">
+          <p className="mb-1 font-semibold text-amber-800">還沒有座標（{data.missing.length}）：點名字 → 再點地圖上的位置，就會放上去（拖不動是因為還沒有圖釘）</p>
+          <div className="flex flex-wrap gap-1.5">
+            {data.missing.map((m) => (
+              <button key={`${m.kind}${m.id}${m.day || ""}`} onClick={() => { setPlacing({ kind: m.kind, id: m.id, name: m.name }); setAdjust(false); }} className={`rounded-full px-2.5 py-0.5 ring-1 ${placing?.id === m.id && placing?.kind === m.kind ? "bg-amber-500 text-white ring-amber-500" : "bg-white ring-amber-200 hover:bg-amber-100"}`}>
+                {m.kind === "stay" ? "🏨" : KINDS[m.itemKind]?.emoji || "📍"} {m.name} <span className="text-slate-400">放到地圖上</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="relative isolate z-0 overflow-hidden rounded-xl ring-1 ring-slate-200">
         <div ref={box} className="h-[60vh] min-h-[360px] w-full bg-slate-100" />
         {total === 0 && (
@@ -218,30 +250,22 @@ export default function TripMap({ trip, onChange, planId, mode = "itinerary" }) 
 
       {mode === "itinerary" && (
         <div className="flex flex-wrap gap-2">
-          {perDay.filter((x) => day === "all" || x.d === day).filter((x) => x.n).map(({ d, di, n, dist, stops }) => (
+          {perDay.filter((x) => day === "all" || x.d === day).filter((x) => x.n).map(({ d, di, n, dist, hotels, nav, plan }) => (
             <div key={d} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: DAY_COLORS[di % DAY_COLORS.length] }} />
               Day {di + 1}・{n} 站{dist > 0 && `・直線約 ${dist < 10 ? dist.toFixed(1) : Math.round(dist)} km`}
-              {n >= 2 && (
-                <a href={dayRouteUrl(stops.map((s) => (s.addr ? s.addr : `${s.ll[0]},${s.ll[1]}`)), "")} target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 hover:underline">導航 ↗</a>
+              {(hotels.start || hotels.end) && <span className="text-slate-400">🏨 {hotels.start && hotels.end && hotels.start.id === hotels.end.id ? "飯店出發→回飯店" : hotels.start && hotels.end ? "飯店→換飯店" : hotels.start ? "飯店出發" : "最後到飯店"}</span>}
+              {nav.length >= 2 && (
+                <a href={dayRouteUrl(nav, "")} target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 hover:underline">導航 ↗</a>
+              )}
+              {plan && !plan.same && (
+                <button onClick={() => sortDay(perDay[di])} disabled={sorting === d} className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700 hover:bg-indigo-100">{sorting === d ? "排序中…" : `🔀 順路排（省 ${Math.max(0, plan.before - plan.after) < 10 ? Math.max(0, plan.before - plan.after).toFixed(1) : Math.round(plan.before - plan.after)} km）`}</button>
               )}
             </div>
           ))}
         </div>
       )}
 
-      {data.missing.length > 0 && (
-        <div className="rounded-lg bg-amber-50/60 px-3 py-2 text-xs text-slate-600">
-          <p className="mb-1 font-semibold text-amber-800">還沒有座標（{data.missing.length}）：先按「用地址找座標」，找不到的再點一下放到地圖上</p>
-          <div className="flex flex-wrap gap-1.5">
-            {data.missing.map((m) => (
-              <button key={`${m.kind}${m.id}${m.day || ""}`} onClick={() => { setPlacing({ kind: m.kind, id: m.id, name: m.name }); setAdjust(false); }} className={`rounded-full px-2.5 py-0.5 ring-1 ${placing?.id === m.id && placing?.kind === m.kind ? "bg-amber-500 text-white ring-amber-500" : "bg-white ring-amber-200 hover:bg-amber-100"}`}>
-                {m.kind === "stay" ? "🏨" : KINDS[m.itemKind]?.emoji || "📍"} {m.name} <span className="text-slate-400">放到地圖上</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       <p className="text-[11px] text-slate-400">路線是照每天的時間順序連起來的直線；按「導航」會在 Google 地圖算實際交通路線。交通類的項目不會畫在地圖上。</p>
     </div>
   );

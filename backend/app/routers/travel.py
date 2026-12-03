@@ -964,6 +964,7 @@ class ItemPatch(BaseModel):
     day: Optional[str] = None
     clear_day: bool = False
     start_time: Optional[str] = None
+    end_time: Optional[str] = None
     plan_id: Optional[int] = None
 
 
@@ -982,6 +983,8 @@ def patch_item(item_id: int, p: ItemPatch, session: Session = Depends(get_sessio
         it.day = _d(p.day)
     if p.start_time is not None:
         it.start_time = _time(p.start_time)
+    if p.end_time is not None:
+        it.end_time = _time(p.end_time)
     if p.plan_id and p.plan_id != it.plan_id:
         plan = session.get(TripPlan, p.plan_id)
         if not plan or plan.trip_id != trip.id:
