@@ -53,5 +53,11 @@ def delete_bill(bill_id: int, session: Session = Depends(get_session)):
     bill = session.get(SplitBill, bill_id)
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
+    # 記帳上綁著這張分帳的，解除綁定（記帳本身保留，金額變回全部自己出）
+    from app.models import Transaction
+
+    for t in session.exec(select(Transaction).where(Transaction.split_bill_id == bill_id)).all():
+        t.split_bill_id = None
+        session.add(t)
     session.delete(bill)
     session.commit()

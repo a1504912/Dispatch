@@ -646,6 +646,22 @@ export default function SplitBills({ expenseCats = [] }) {
     setPicks(new Set());
   }
 
+  // 欠款項目裡直接刪（誤記的分帳）：整張分帳單一起刪，綁著的記帳保留
+  async function removeItem(it) {
+    const bill = bills.find((b) => b.id === it.id);
+    if (!bill) return;
+    let others = [];
+    try {
+      others = JSON.parse(bill.shares || "[]").filter((x) => x.who !== "self").map((x) => nameOf(String(x.who)));
+    } catch {
+      others = [];
+    }
+    const multi = others.length > 1 ? `\n這張分帳單有 ${others.join("、")}，大家的這筆都會一起刪掉。` : "";
+    if (!window.confirm(`刪除分帳「${bill.title}」（整筆 ${money(bill.total)}）？${multi}\n\n記帳那筆會保留，只是不再算分帳；已經收過的款不會動。`)) return;
+    await deleteSplitBill(bill.id);
+    reload();
+  }
+
   async function handleDeleteBill(bill) {
     if (!window.confirm(`刪除分帳「${bill.title}」？`)) return;
     await deleteSplitBill(bill.id);
@@ -761,7 +777,7 @@ export default function SplitBills({ expenseCats = [] }) {
                       const key = `${who}:${it.id}`;
                       const canPick = canSettle && pickable.includes(it);
                       return (
-                        <div key={i} className="flex items-center gap-2 px-2.5 py-2 text-sm">
+                        <div key={i} className="group/row flex items-center gap-2 px-2.5 py-2 text-sm">
                           {canPick ? (
                             <input type="checkbox" checked={picks.has(key)} title="勾起來＝這次收／還這筆"
                               onChange={() => setPicks((p) => { const n = new Set(p); n.has(key) ? n.delete(key) : n.add(key); return n; })}
@@ -781,6 +797,11 @@ export default function SplitBills({ expenseCats = [] }) {
                           <b className={`w-16 shrink-0 text-right tabular-nums ${it.status === "paid" ? "text-slate-300 line-through" : it.sign > 0 ? "text-emerald-700" : "text-red-500"}`}>
                             {money(it.status === "paid" ? it.amount : it.left)}
                           </b>
+                          {it.id != null ? (
+                            <button onClick={() => removeItem(it)} className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-rose-50 hover:text-rose-500 sm:opacity-0 sm:group-hover/row:opacity-100" title="刪除這筆分帳">🗑</button>
+                          ) : (
+                            <span className="w-7 shrink-0" />
+                          )}
                         </div>
                       );
                     })}
