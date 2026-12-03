@@ -3,9 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { aiAdvice, ensureNotebook, resyncTrip, updateCheck } from "../../api/travel";
 import { weatherIcon } from "../../api/weather";
 import { tripDays, tripWeather, ymd } from "../../travelGeo";
-import { AIBusy, KindBadge, ProviderPicker, STAY_STATUS, btnPrimary, btnSoft, card, costText, errMsg, field, md, money, useAIJob, useProvider, wd } from "./ui";
+import { AIBusy, KindBadge, ProviderPicker, STAY_STATUS, btnPrimary, btnSoft, card, costText, errMsg, field, md, money, useAIJob, useGuest, useProvider, wd } from "./ui";
 
 function Weather({ trip }) {
+  const guest = useGuest();
   const [w, setW] = useState(null);
   const [state, setState] = useState("idle");
   useEffect(() => {
@@ -15,7 +16,7 @@ function Weather({ trip }) {
       .then((d) => { setW(d); setState("ok"); })
       .catch(() => setState("err"));
   }, [trip.lat, trip.lon, trip.start_date, trip.end_date]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!trip.lat) return <p className="text-xs text-slate-400">編輯旅程時把目的地「🔍 定位」，這裡就會顯示當地天氣。</p>;
+  if (!trip.lat) return <p className="text-xs text-slate-400">{guest ? "目的地還沒定位，暫時看不到天氣。" : "編輯旅程時把目的地「🔍 定位」，這裡就會顯示當地天氣。"}</p>;
   if (!trip.start_date) return <p className="text-xs text-slate-400">設定日期後顯示天氣。</p>;
   if (state === "loading") return <p className="text-xs text-slate-400">天氣載入中…</p>;
   if (state === "err" || !w) return <p className="text-xs text-slate-400">天氣暫時查不到。</p>;
@@ -50,6 +51,7 @@ function Weather({ trip }) {
 
 function Fx({ trip }) {
   const [local, setLocal] = useState("100");
+  const guest = useGuest();
   if (trip.currency === "TWD" || !trip.fx_rate) return null;
   const v = Number(local) || 0;
   return (
@@ -63,7 +65,7 @@ function Fx({ trip }) {
         <span className="text-slate-400">=</span>
         <p className="flex-1 text-right text-lg font-black text-slate-800">{money(v * trip.fx_rate)}</p>
       </div>
-      <p className="mt-1 text-[11px] text-slate-400">1 {trip.currency} = {trip.fx_rate} 台幣（編輯旅程可以更新匯率）</p>
+      <p className="mt-1 text-[11px] text-slate-400">1 {trip.currency} = {trip.fx_rate} 台幣{!guest && "（編輯旅程可以更新匯率）"}</p>
     </div>
   );
 }
@@ -100,6 +102,7 @@ function AskAI({ trip }) {
 
 export default function Overview({ trip, onChange, goTab, onEdit }) {
   const navigate = useNavigate();
+  const guest = useGuest(); // 分享連結進來的人：沒有行事曆、記事本、記帳、預算、AI
   const [busy, setBusy] = useState("");
   const s = trip.summary;
   const cd = trip.countdown;
@@ -138,20 +141,21 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
             {cd.phase === "upcoming" ? (cd.days === 0 ? "今天出發！" : <>{cd.days}<span className="ml-1 text-lg">天後出發</span></>) : cd.phase === "ongoing" ? <>第 {cd.days}<span className="ml-1 text-lg">天／共 {cd.total} 天</span></> : cd.phase === "past" ? "旅程結束了" : "還沒定日期"}
           </p>
           <p className="mt-1 text-sm text-white/85">
-            {trip.start_date ? `${trip.start_date.replaceAll("-", "/")}（${wd(trip.start_date)}）– ${md(trip.end_date)}（${wd(trip.end_date)}）` : <button onClick={onEdit} className="underline">設定日期</button>}
+            {trip.start_date ? `${trip.start_date.replaceAll("-", "/")}（${wd(trip.start_date)}）– ${md(trip.end_date)}（${wd(trip.end_date)}）` : guest ? "日期還沒定" : <button onClick={onEdit} className="underline">設定日期</button>}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {trip.event_exists ? (
+            {!guest && (trip.event_exists ? (
               <button onClick={() => navigate(`/dashboard?event=${trip.event_id}`)} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur hover:bg-white/25">📅 行事曆</button>
             ) : trip.start_date ? (
               <button onClick={() => act("sync")} disabled={busy === "sync"} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">📅 排進行事曆</button>
-            ) : null}
-            {trip.notebook_exists ? (
+            ) : null)}
+            {!guest && (trip.notebook_exists ? (
               <button onClick={() => navigate(`/notes?nb=${trip.notebook_id}`)} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">📒 記事本</button>
             ) : (
               <button onClick={() => act("nb")} disabled={busy === "nb"} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">📒 建記事本</button>
-            )}
-            <button onClick={() => goTab("budget")} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">💰 記一筆</button>
+            ))}
+            {!guest && <button onClick={() => goTab("budget")} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">💰 記一筆</button>}
+            {guest && <button onClick={() => goTab("places")} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">📍 想去的地方</button>}
             <button onClick={() => goTab("itinerary")} className="rounded-full bg-white px-3 py-1 text-xs font-bold text-indigo-700 hover:bg-white/90">🗓️ 排行程</button>
           </div>
         </div>
@@ -171,7 +175,7 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
           {dayItems.length === 0 ? (
             <p className="py-3 text-center text-xs text-slate-400">
               {active.length ? "這天還沒排" : "還沒排行程，"}
-              <button onClick={() => goTab("itinerary")} className="font-semibold text-indigo-600 underline">去排（可以請 AI 幫忙）</button>
+              <button onClick={() => goTab("itinerary")} className="font-semibold text-indigo-600 underline">{guest ? "去排" : "去排（可以請 AI 幫忙）"}</button>
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -187,12 +191,12 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
           )}
         </div>
 
-        <AskAI trip={trip} />
+        {!guest && <AskAI trip={trip} />}
       </div>
 
       <div className="space-y-4">
-        {/* 預算 */}
-        <button onClick={() => goTab("budget")} className={`${card} block w-full text-left transition hover:ring-indigo-200`}>
+        {/* 預算（分享連結看不到） */}
+        {!guest && <button onClick={() => goTab("budget")} className={`${card} block w-full text-left transition hover:ring-indigo-200`}>
           <p className="mb-1 text-sm font-black text-slate-700">💰 預算</p>
           <p className="text-2xl font-black text-slate-900">{money(s.spent)}<span className="ml-1 text-xs font-medium text-slate-400">{s.advanced > 0 ? "我自己花的" : "已花"}</span></p>
           {s.advanced > 0 && <p className="text-[11px] text-slate-400">另外幫別人代墊 {money(s.advanced)}</p>}
@@ -207,7 +211,7 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
           )}
           {trip.budget > 0 && total > trip.budget && <p className="mt-1 text-[11px] font-semibold text-rose-500">加上預估會超出 {money(total - trip.budget)}</p>}
           <p className="mt-1 text-[11px] text-slate-400">每人約 {money(total / Math.max(1, trip.travelers))}</p>
-        </button>
+        </button>}
 
         {/* 住宿 */}
         <button onClick={() => goTab("stays")} className={`${card} block w-full text-left transition hover:ring-indigo-200`}>
@@ -230,7 +234,7 @@ export default function Overview({ trip, onChange, goTab, onEdit }) {
         {/* 清單 */}
         <div className={card}>
           <div className="mb-1.5 flex items-center justify-between">
-            <p className="text-sm font-black text-slate-700">✅ 行前清單 <span className="font-normal text-slate-400">{s.checks_done}/{s.checks_total}</span></p>
+            <p className="text-sm font-black text-slate-700">✅ {guest ? "我的清單" : "行前清單"} <span className="font-normal text-slate-400">{s.checks_done}/{s.checks_total}</span></p>
             <button onClick={() => goTab("checklist")} className="text-xs font-semibold text-indigo-600 hover:underline">全部 →</button>
           </div>
           {s.checks_total > 0 && (

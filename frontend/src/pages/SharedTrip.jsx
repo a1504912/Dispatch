@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getSharedTrip, setShareToken } from "../api/travel";
+import Overview from "../components/travel/Overview.jsx";
 import Itinerary from "../components/travel/Itinerary.jsx";
 import Places from "../components/travel/Places.jsx";
 import Stays from "../components/travel/Stays.jsx";
@@ -10,6 +11,7 @@ import { GuestCtx, errMsg, md } from "../components/travel/ui";
 
 // 別人用分享連結打開的旅程：不用登入、沒有側邊欄，只看得到這一趟（沒有記帳、預算；清單是他自己的）
 const TABS = [
+  ["overview", "🧭 總覽"],
   ["itinerary", "🗓 行程"],
   ["places", "📍 景點"],
   ["stays", "🏨 住宿"],
@@ -33,7 +35,7 @@ export default function SharedTrip() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    return TABS.some(([k]) => k === t) ? t : "itinerary";
+    return TABS.some(([k]) => k === t) ? t : "overview";
   });
 
   function reload() {
@@ -99,6 +101,7 @@ export default function SharedTrip() {
             ))}
           </div>
 
+          {tab === "overview" && <Overview {...props} onEdit={() => {}} />}
           {tab === "itinerary" && <Itinerary {...props} />}
           {tab === "places" && <Places {...props} />}
           {tab === "stays" && <Stays {...props} />}
