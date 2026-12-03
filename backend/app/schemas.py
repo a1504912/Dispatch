@@ -129,6 +129,7 @@ class SplitBillCreate(SQLModel):
     method: str = "equal"
     shares: str = ""
     note: str = ""
+    offset_ids: Optional[str] = None  # JSON 陣列：互抵時指定抵掉對方哪幾筆
 
 
 # ---------- Chat ----------

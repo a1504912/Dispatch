@@ -106,6 +106,10 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE settlement ADD COLUMN extra_tx_ids TEXT"))
             if st_cols and "bill_ids" not in st_cols:
                 conn.execute(text("ALTER TABLE settlement ADD COLUMN bill_ids TEXT"))
+            # 分帳互抵：反方向的帳指定抵掉對方哪幾筆
+            sb_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(splitbill)"))]
+            if sb_cols and "offset_ids" not in sb_cols:
+                conn.execute(text("ALTER TABLE splitbill ADD COLUMN offset_ids TEXT"))
             conn.commit()
 
             # 記事本內容：事件（topic）底下的子內容用 parent_id 掛在事件上

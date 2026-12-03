@@ -179,6 +179,8 @@ class SplitBill(SQLModel, table=True):
     shares: str = ""
     note: str = ""
     settled: bool = False  # 這筆是否已結清（Phase 2b 用）
+    # 反方向的帳（例：對方先幫我付）要抵掉對方哪幾筆分帳（JSON 陣列的 bill id）；空＝從最早的開始抵
+    offset_ids: Optional[str] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

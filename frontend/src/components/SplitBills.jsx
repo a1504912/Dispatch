@@ -101,7 +101,7 @@ function MembersModal({ open, members, onClose, onChanged }) {
 }
 
 /* ---------------- 新增分帳 ---------------- */
-function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved }) {
+function SplitBillModal({ open, initial, members, expenseCats, itemsFor, onClose, onSaved }) {
   const [title, setTitle] = useState("");
   const [total, setTotal] = useState("");
   const [date, setDate] = useState(todayStr());
@@ -110,6 +110,7 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
   const [method, setMethod] = useState("equal");
   const [checked, setChecked] = useState({}); // who -> bool
   const [inputs, setInputs] = useState({}); // who -> string (exact 金額 / shares 份數)
+  const [offsets, setOffsets] = useState(() => new Set()); // 互抵：這筆要抵掉對方哪幾筆
 
   useEffect(() => {
     if (!open) return;
@@ -135,6 +136,7 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
       setCategory(initial.category || "");
       setPayer(String(initial.payer || "self"));
       setMethod(initial.method === "equal" ? "equal" : "exact");
+      setOffsets(new Set(parseIds(initial.offset_ids)));
       return;
     }
     // 預設全員參與、份數各 1
@@ -152,6 +154,7 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
     setCategory("");
     setPayer("self");
     setMethod("equal");
+    setOffsets(new Set());
   }, [open, members, initial]);
 
   if (!open) return null;
@@ -168,6 +171,11 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
   const field =
     "rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100";
 
+  // 朋友先付、我有份 → 我欠他的這筆，可以指定抵掉他欠我的哪幾筆
+  const myShare = payer !== "self" && checked.self ? shares.self || 0 : 0;
+  const offsetCands = myShare > 0 && itemsFor ? itemsFor(payer, initial?.id) : [];
+  const offsetPicked = offsetCands.filter((it) => offsets.has(it.id));
+  const offsetSum = offsetPicked.reduce((a, it) => a + it.left, 0);
   const exactMismatch = method === "exact" && Math.abs(shareSum - totalNum) > 0.5;
   const canSave = title.trim() && totalNum > 0 && parts.length > 0 && !exactMismatch;
 
@@ -183,6 +191,7 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
       method,
       shares: JSON.stringify(arr),
       note: initial?.note || "",
+      offset_ids: offsetPicked.length ? JSON.stringify(offsetPicked.map((it) => it.id)) : null,
     };
     try {
       if (initial) await updateSplitBill(initial.id, body);
@@ -305,6 +314,35 @@ function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved 
               </div>
             );
           })()}
+
+          {/* 互抵：自己選要抵掉對方欠你的哪幾筆 */}
+          {offsetCands.length > 0 && (
+            <div className="rounded-xl border border-slate-200 p-2.5">
+              <p className="text-xs font-bold text-slate-600">
+                要抵掉 {nameOf(payer)} 欠你的哪幾筆？
+                <span className="font-normal text-slate-400">（不選＝從最早的開始抵）</span>
+              </p>
+              <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto">
+                {offsetCands.map((it) => (
+                  <label key={it.id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-sm ${offsets.has(it.id) ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
+                    <input type="checkbox" checked={offsets.has(it.id)} className="h-4 w-4 accent-indigo-600"
+                      onChange={() => setOffsets((o) => { const n = new Set(o); n.has(it.id) ? n.delete(it.id) : n.add(it.id); return n; })} />
+                    <span className="w-11 shrink-0 text-xs tabular-nums text-slate-400">{it.date.slice(5).replace("-", "/")}</span>
+                    <span className="min-w-0 flex-1 truncate text-slate-700">{it.title}</span>
+                    {it.partial && <span className="text-[10px] text-amber-600">剩</span>}
+                    <b className="shrink-0 tabular-nums text-slate-700">{money(it.left)}</b>
+                  </label>
+                ))}
+              </div>
+              {offsetPicked.length > 0 && (
+                <p className="mt-1.5 text-[11px] text-indigo-600">
+                  {offsetSum >= myShare
+                    ? `你的 ${money(myShare)} 會抵掉勾選的項目（共 ${money(offsetSum)}，抵完還剩 ${money(offsetSum - myShare)} 要 ${nameOf(payer)} 還你）`
+                    : `勾選的共 ${money(offsetSum)} 會全部抵掉，你還剩 ${money(myShare - offsetSum)} 會再從最早的開始抵`}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-4">
@@ -503,7 +541,8 @@ const parseIds = (raw) => {
  */
 function outstandingItems(who, bills, settlements, sign, other = "對方") {
   const plus = []; // 讓「欠款」增加的項目
-  const pool = []; // 沒指定項目、從最早開始抵的來源 {date, label, amt}
+  const pool = []; // 沒指定項目、從最早開始抵的來源 {date, label, amt, bid}
+  const targeted = []; // 指定抵哪幾筆的 [ids, amt, date, label]
   let paid = 0;
   const md = (d) => String(d).slice(5).replace("-", "/");
   for (const bill of bills) {
@@ -520,14 +559,16 @@ function outstandingItems(who, bills, settlements, sign, other = "對方") {
     else if (String(bill.payer) === who) v = -(smap.self || 0);
     if (!v) continue;
     const signed = v * sign;
-    if (signed > 0) plus.push({ id: bill.id, date: String(bill.date), title: bill.title, category: bill.category, amount: signed, total: bill.total, left: signed, used: [] });
+    const offs = parseIds(bill.offset_ids);
+    if (signed > 0) plus.push({ id: bill.id, date: String(bill.date), title: bill.title, category: bill.category, amount: signed, total: bill.total, left: signed, used: [], offs });
     else {
-      // 反方向的帳（例：對方欠你，但這筆是對方先幫你付）→ 互相抵掉
-      pool.push({ date: String(bill.date), label: `${bill.title}・${bill.payer === "self" ? "你" : other}先付互抵`, amt: -signed });
+      // 反方向的帳（例：對方欠你，但這筆是對方先幫你付）→ 互相抵掉；有指定就抵指定的那幾筆
+      const label = `${bill.title}・${bill.payer === "self" ? "你" : other}先付互抵`;
+      if (offs.length) targeted.push([offs, -signed, String(bill.date), label, bill.id]);
+      else pool.push({ date: String(bill.date), label, amt: -signed, bid: bill.id });
       paid += -signed;
     }
   }
-  const targeted = [];
   for (const st of settlements) {
     if (String(st.member_id) !== who) continue;
     const v = (st.direction === "in" ? -st.amount : st.amount) * sign;
@@ -542,24 +583,41 @@ function outstandingItems(who, bills, settlements, sign, other = "對方") {
   }
   plus.sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? 0) - (b.id ?? 0));
   // 指定項目的還款：先扣那幾筆，用不完的併進「從最早開始抵」
-  for (const [ids, amt, date, label] of targeted) {
+  targeted.sort((a, b) => a[2].localeCompare(b[2]));
+  for (const [ids, amt, date, label, bid] of targeted) {
     let m = amt;
     for (const it of plus) {
       if (m <= 0) break;
       if (it.id == null || !ids.includes(it.id)) continue;
       const use = Math.min(it.left, m);
-      if (use > 0.004) it.used.push({ label: `${label}（指定這筆）`, amt: use });
+      if (use > 0.004) it.used.push({ label: bid != null ? `${label}・指定` : `${label}（指定這筆）`, amt: use });
       it.left -= use;
       m -= use;
     }
-    if (m > 0.004) pool.push({ date, label, amt: m });
+    if (m > 0.004) pool.push({ date, label, amt: m, bid });
+  }
+  pool.sort((a, b) => a.date.localeCompare(b.date));
+  // 反過來：這筆自己指定要被對方哪幾筆抵（從另一個方向看同一組互抵，兩邊算式才一致）
+  for (const it of plus) {
+    if (!it.offs?.length) continue;
+    for (const src of pool) {
+      if (it.left <= 0.004) break;
+      if (src.bid == null || !it.offs.includes(src.bid) || src.amt <= 0.004) continue;
+      const use = Math.min(it.left, src.amt);
+      it.left -= use;
+      src.amt -= use;
+      it.used.push({ label: `${src.label}・指定`, amt: use });
+    }
   }
   // 其餘照時間：最早的錢先抵最早的帳（記下每一筆是被誰抵掉的，畫面上看得到算式）
-  pool.sort((a, b) => a.date.localeCompare(b.date));
   let pi = 0;
   for (const it of plus) {
     while (it.left > 0.004 && pi < pool.length) {
       const src = pool[pi];
+      if (src.amt <= 0.004) {
+        pi++;
+        continue;
+      }
       const use = Math.min(it.left, src.amt);
       it.left -= use;
       src.amt -= use;
@@ -1011,6 +1069,7 @@ export default function SplitBills({ expenseCats = [] }) {
       <SplitBillModal
         open={addOpen || !!editBill}
         initial={editBill}
+        itemsFor={(who, excl) => outstandingItems(String(who), bills.filter((b) => b.id !== excl), settlements, 1, nameOf(String(who))).items.filter((it) => it.id != null).reverse()}
         members={members}
         expenseCats={expenseCats}
         onClose={() => { setAddOpen(false); setEditBill(null); }}

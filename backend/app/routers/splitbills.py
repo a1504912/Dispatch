@@ -39,6 +39,13 @@ def balances(session: Session = Depends(get_session)):
     return {"balances": net}
 
 
+def _norm_ids(raw) -> str | None:
+    from app.routers.settlements import _parse_ids
+
+    ids = _parse_ids(raw)
+    return json.dumps(ids) if ids else None
+
+
 def self_share(bill: SplitBill) -> float:
     try:
         shares = json.loads(bill.shares or "[]")
@@ -106,6 +113,7 @@ def summary(session: Session = Depends(get_session)):
 
 @router.post("", response_model=SplitBill, status_code=201)
 def create_bill(payload: SplitBillCreate, session: Session = Depends(get_session)):
+    payload.offset_ids = _norm_ids(payload.offset_ids)
     bill = SplitBill.model_validate(payload)
     session.add(bill)
     session.commit()
@@ -124,6 +132,7 @@ def update_bill(bill_id: int, payload: SplitBillCreate, session: Session = Depen
     if not (payload.title or "").strip() or payload.total <= 0:
         raise HTTPException(status_code=400, detail="項目和金額要填")
     old_payer = bill.payer
+    payload.offset_ids = _norm_ids(payload.offset_ids)
     for k, v in payload.model_dump().items():
         setattr(bill, k, v)
     session.add(bill)
