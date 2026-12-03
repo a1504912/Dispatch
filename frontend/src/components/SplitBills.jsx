@@ -139,11 +139,10 @@ function SplitBillModal({ open, initial, members, expenseCats, itemsFor, onClose
       setOffsets(new Set(parseIds(initial.offset_ids)));
       return;
     }
-    // 預設全員參與、份數各 1
+    // 預設只勾你自己，要跟誰分再自己勾（成員多時不要全部自動打勾）；份數各 1
     const c = { self: true };
     const w = { self: "1" };
     members.forEach((m) => {
-      c[String(m.id)] = true;
       w[String(m.id)] = "1";
     });
     setChecked(c);
@@ -929,10 +928,11 @@ export default function SplitBills({ expenseCats = [] }) {
                               {it.sign > 0 ? `${nameOf(who)} 要給你` : `你要給 ${nameOf(who)}`} {money(it.amount)}
                               {it.total != null && `・整筆 ${money(it.total)}`}
                             </span>
-                            {it.used?.length > 0 && it.status !== "unpaid" && (
+                            {it.used?.some((u) => u.amt >= 0.5) && it.status !== "unpaid" && (
                               <span className={`block text-[11px] ${it.status === "partial" ? "text-amber-700" : "text-slate-400"}`} title="這筆被哪些錢抵掉">
                                 {money(it.amount)}
-                                {it.used.map((u, k) => (
+                                {/* 不到 1 元的零頭（以前收款除不盡剩的幾毛）不列，免得出現「− $0」 */}
+                                {it.used.filter((u) => u.amt >= 0.5).map((u, k) => (
                                   <span key={k}> − {money(u.amt)}<span className="opacity-70">（{u.label}）</span></span>
                                 ))}
                                 {" "}＝ {money(it.left)}
