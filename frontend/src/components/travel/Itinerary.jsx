@@ -440,6 +440,39 @@ export default function Itinerary({ trip, onChange, goTab }) {
     run(reorderItems(trip.id, { ids }));
   }
   const dayList = [...days, ""];
+  // 住宿也顯示在每天的行程裡：已訂的優先；都還沒訂就顯示首選（標「還沒訂」）
+  const booked = trip.stays.filter((x) => x.status === "booked" && x.check_in);
+  const favs = trip.stays.filter((x) => x.status === "favorite" && x.check_in);
+  const live = trip.stays.filter((x) => x.status !== "rejected" && x.check_in);
+  // 已訂 → 首選 → 只有一個候選的話就顯示那一個
+  const shownStays = booked.length ? booked : favs.length ? favs : live.length === 1 ? live : [];
+  function stayRows(d, which) {
+    if (!d) return null;
+    const rows = [];
+    for (const st of shownStays) {
+      const out = st.check_out || st.check_in;
+      const tag = st.status === "booked" ? null : <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-700">{st.status === "favorite" ? "首選" : "候選"}・還沒訂</span>;
+      if ((which === "out" || which === "any") && d === st.check_out && st.check_out !== st.check_in)
+        rows.push({ key: `o${st.id}`, icon: "🧳", text: "退房", st, tag });
+      if ((which === "in" || which === "any") && d === st.check_in)
+        rows.push({ key: `i${st.id}`, icon: "🏨", text: `入住${st.nights ? `（${st.nights} 晚）` : ""}`, st, tag });
+      else if ((which === "in" || which === "any") && d > st.check_in && d < out)
+        rows.push({ key: `n${st.id}`, icon: "🌙", text: "今晚住", st, tag });
+    }
+    if (which === "any") return rows.length > 0;
+    if (!rows.length) return null;
+    return rows.map((r) => (
+      <button key={r.key} onClick={() => goTab("stays")} className="flex w-full items-center gap-2 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/60 px-3 py-2 text-left text-sm hover:bg-emerald-50" title="到住宿頁">
+        <span className="w-11 shrink-0 text-xs font-bold text-emerald-600">{r.icon} {r.text.startsWith("退房") ? "退房" : r.text.startsWith("入住") ? "入住" : "住宿"}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold text-emerald-900">
+          {r.st.hotel}
+          {r.st.room && <span className="ml-1 text-xs font-normal text-emerald-700/70">{r.st.room}</span>}
+          {r.tag}
+        </span>
+        <span className="shrink-0 text-[11px] text-emerald-700/70">{r.text}</span>
+      </button>
+    ));
+  }
 
   return (
     <div className="space-y-4">
@@ -507,6 +540,7 @@ export default function Itinerary({ trip, onChange, goTab }) {
                 <p className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-700">☔ 這天降雨機率高，{outdoorNoBackup.map((i) => i.title).join("、")} 還沒有雨天備案</p>
               )}
               <div className="space-y-1.5">
+                {d && stayRows(d, "out")}
                 {list.map((it, k) => (
                   <ItemRow
                     key={it.id}
@@ -521,7 +555,8 @@ export default function Itinerary({ trip, onChange, goTab }) {
                     canDown={k < list.length - 1}
                   />
                 ))}
-                {list.length === 0 && <p className="py-2 text-center text-xs text-slate-300">這天還沒有安排</p>}
+                {list.length === 0 && !stayRows(d, "any") && <p className="py-2 text-center text-xs text-slate-300">這天還沒有安排</p>}
+                {d && stayRows(d, "in")}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <button onClick={() => setForm({ initial: { day: d, plan_id: plan.id } })} className={`${btnSoft} px-2.5 py-1 text-xs`}>＋ 新增</button>
