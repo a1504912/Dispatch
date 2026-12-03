@@ -95,7 +95,8 @@ async def auth_middleware(request: Request, call_next):
     # 只保護 API；網頁與靜態資源公開（登入頁本身也是網頁的一部分）
     if not path.startswith("/api"):
         return await call_next(request)
-    if request.method == "OPTIONS" or path in AUTH_EXEMPT_PATHS:
+    # 旅程分享連結：不用登入，改用連結裡的 token（在 trip_share router 裡檢查，只碰得到那一趟）
+    if request.method == "OPTIONS" or path in AUTH_EXEMPT_PATHS or path.startswith("/api/share/"):
         return await call_next(request)
 
     token = None
@@ -172,6 +173,10 @@ app.include_router(work.router)
 app.include_router(prefs.router)
 app.include_router(possessions.router)
 app.include_router(travel.router)
+from app.routers import trip_share  # noqa: E402
+
+app.include_router(trip_share.owner_router)
+app.include_router(trip_share.router)
 
 
 @app.get("/api/health")

@@ -37,7 +37,7 @@ import {
   twd,
   useAIJob,
   useProvider,
-  wd,
+  wd, useGuest
 } from "./ui";
 
 const sortItems = (a, b) => (a.start_time || "99:99").localeCompare(b.start_time || "99:99") || a.sort - b.sort || a.id - b.id;
@@ -379,6 +379,7 @@ function Compare({ trip, days }) {
 }
 
 export default function Itinerary({ trip, onChange, goTab }) {
+  const guest = useGuest();
   const [planId, setPlanId] = useState(trip.active_plan_id);
   const [form, setForm] = useState(null); // {initial}
   const [picker, setPicker] = useState(null); // {day} 或 {parent}
@@ -491,7 +492,7 @@ export default function Itinerary({ trip, onChange, goTab }) {
             <button onClick={() => { setCompare((v) => !v); setShowMap(false); }} className={`rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ${compare ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>⚖️ 並排比較</button>
           )}
           <button onClick={() => { setShowMap((v) => !v); setCompare(false); }} className={`rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ${showMap ? "bg-slate-900 text-white ring-slate-900" : "bg-white text-slate-600 ring-slate-200"}`}>🗺 路線圖</button>
-          <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3 py-1.5 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 排行程</button>
+          {!guest && <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3 py-1.5 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 排行程</button>}
         </div>
         {plan && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">

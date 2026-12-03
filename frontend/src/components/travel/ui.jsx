@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createContext, useContext } from "react";
 import { authUrl } from "../../api/client";
 import { waitJob } from "../../api/travel";
 
@@ -231,3 +232,7 @@ export function tripBody(trip, patch = {}) {
   const keys = ["name", "destination", "emoji", "start_date", "end_date", "status", "budget", "budget_split", "currency", "fx_rate", "travelers", "lat", "lon", "country", "sync_items", "note"];
   return { ...Object.fromEntries(keys.map((k) => [k, trip[k]])), ...patch };
 }
+
+// 分享連結模式：{ name, can_edit, token }；我自己看時是 null。用來藏起記帳、AI、記事本這些對方不該碰的東西
+export const GuestCtx = createContext(null);
+export const useGuest = () => useContext(GuestCtx);

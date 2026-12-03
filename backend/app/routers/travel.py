@@ -467,6 +467,13 @@ def _all(session: Session, model, trip_id: int):
     return session.exec(select(model).where(model.trip_id == trip_id)).all()
 
 
+def _checks_of(session: Session, trip_id: int, share_id: int | None = None):
+    """清單是各自的：我的（share_id 空）跟分享連結那個人的分開。"""
+    q = select(TripCheck).where(TripCheck.trip_id == trip_id)
+    q = q.where(TripCheck.share_id == share_id) if share_id else q.where(TripCheck.share_id == None)  # noqa: E711
+    return session.exec(q).all()
+
+
 def _detail(session: Session, trip: Trip) -> dict:
     today = today_local()
     plans = sorted(_all(session, TripPlan, trip.id), key=lambda p: (p.sort, p.id))
@@ -474,7 +481,7 @@ def _detail(session: Session, trip: Trip) -> dict:
                    key=lambda i: (str(i.day or "9999"), i.start_time or "99:99", i.sort, i.id))
     places = sorted(_all(session, TripPlace, trip.id), key=lambda p: (p.priority, p.sort, p.id))
     stays = sorted(_all(session, TripStay, trip.id), key=lambda s: (s.sort, s.id))
-    checks = sorted(_all(session, TripCheck, trip.id), key=lambda c: (c.sort, c.id))
+    checks = sorted(_checks_of(session, trip.id), key=lambda c: (c.sort, c.id))
     files = sorted(_all(session, TripFile, trip.id), key=lambda f: f.id)
     txs = _trip_txs(session, trip)
     mine = my_costs(session, txs)
@@ -508,7 +515,7 @@ def list_trips(session: Session = Depends(get_session)):
     if not trips:
         return []
     ids = [t.id for t in trips]
-    checks = session.exec(select(TripCheck).where(TripCheck.trip_id.in_(ids))).all()
+    checks = session.exec(select(TripCheck).where(TripCheck.trip_id.in_(ids), TripCheck.share_id == None)).all()  # noqa: E711
     stays = session.exec(select(TripStay).where(TripStay.trip_id.in_(ids))).all()
     places = session.exec(select(TripPlace.trip_id).where(TripPlace.trip_id.in_(ids))).all()
     items = session.exec(select(TripItem).where(TripItem.trip_id.in_(ids))).all()
@@ -652,15 +659,15 @@ def checklist_template(kind: str, country: str = "") -> list[tuple[str, str]]:
     return items
 
 
-def _add_checks(session: Session, trip: Trip, rows: list[tuple[str, str]]) -> int:
-    have = {c.title.strip() for c in _all(session, TripCheck, trip.id)}
+def _add_checks(session: Session, trip: Trip, rows: list[tuple[str, str]], share_id: int | None = None) -> int:
+    have = {c.title.strip() for c in _checks_of(session, trip.id, share_id)}
     n = len(have)
     added = 0
     for sec, title in rows:
         title = title.strip()[:120]
         if not title or title in have:
             continue
-        session.add(TripCheck(trip_id=trip.id, title=title, section=(sec or "其他")[:20], sort=n + added))
+        session.add(TripCheck(trip_id=trip.id, title=title, section=(sec or "其他")[:20], sort=n + added, share_id=share_id))
         have.add(title)
         added += 1
     return added
@@ -769,7 +776,9 @@ def delete_trip(trip_id: int, delete_event: int = 0, session: Session = Depends(
     for f in _all(session, TripFile, trip.id):
         (FILE_DIR / f.path).unlink(missing_ok=True)
         session.delete(f)
-    for model in (TripPlan, TripPlace, TripStay, TripCheck):
+    from app.models import TripShare
+
+    for model in (TripPlan, TripPlace, TripStay, TripCheck, TripShare):
         for o in _all(session, model, trip.id):
             session.delete(o)
     session.delete(trip)
@@ -1372,7 +1381,7 @@ def apply_template(trip_id: int, d: TemplateIn, session: Session = Depends(get_s
 def reset_checks(trip_id: int, session: Session = Depends(get_session)):
     """全部取消勾選（下次出遊重複用）。"""
     trip = _get_trip(session, trip_id)
-    for c in _all(session, TripCheck, trip.id):
+    for c in _checks_of(session, trip.id):
         if c.done:
             c.done = False
             session.add(c)
@@ -1884,7 +1893,7 @@ def ai_itinerary(trip_id: int, d: AIIn, session: Session = Depends(get_session))
 def ai_checklist(trip_id: int, d: AIIn, session: Session = Depends(get_session)):
     """AI 依目的地、季節、天數補行前清單（不重複的才加）。"""
     trip = _get_trip(session, trip_id)
-    have = [c.title for c in _all(session, TripCheck, trip.id)]
+    have = [c.title for c in _checks_of(session, trip.id)]
     full = (
         "你是細心的旅遊助手，用繁體中文。幫使用者列出這趟旅行要準備的東西和出發前要做的事，"
         "要考慮目的地的季節天氣、插座、貨幣、入境規定、當地交通卡等特別的地方。\n"

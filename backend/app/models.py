@@ -674,6 +674,7 @@ class TripCheck(SQLModel, table=True):
     section: str = "其他"  # 證件、金錢、電子、衣物…
     done: bool = False
     sort: int = 0
+    share_id: Optional[int] = Field(default=None, index=True)  # 分享連結的人自己的清單；空＝我的
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -717,3 +718,15 @@ from sqlalchemy import event as _sa_event  # noqa: E402
 
 _sa_event.listen(Event, "before_insert", _event_media_summary)
 _sa_event.listen(Event, "before_update", _event_media_summary)
+
+
+class TripShare(SQLModel, table=True):
+    """旅程分享連結：拿到連結的人只能看／改這一趟（行程、景點、住宿、文件），看不到記帳、預算和我的清單。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    trip_id: int = Field(index=True)
+    token: str = Field(index=True, unique=True)
+    name: str = ""  # 給誰的（例：亮）
+    can_edit: bool = True  # False＝只能看
+    last_seen: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)

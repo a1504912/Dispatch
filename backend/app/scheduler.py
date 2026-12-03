@@ -492,7 +492,7 @@ def _check_travel_reminders(session: Session, now: datetime) -> None:
             left = (t.start_date - today).days
             if left not in (7, 1):
                 continue
-            checks = session.exec(select(TripCheck).where(TripCheck.trip_id == t.id)).all()
+            checks = session.exec(select(TripCheck).where(TripCheck.trip_id == t.id, TripCheck.share_id == None)).all()  # noqa: E711
             undone = [c.title for c in checks if not c.done]
             booked = session.exec(select(TripStay).where(TripStay.trip_id == t.id, TripStay.status == "booked")).first()
             bits = [f"行前清單還有 {len(undone)} 項沒準備" if undone else "行前清單都準備好了 ✓"]

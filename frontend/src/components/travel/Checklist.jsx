@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { aiChecklist, applyTemplate, createCheck, deleteCheck, getTrip, resetChecks, updateCheck } from "../../api/travel";
-import { AIBusy, Empty, Modal, ProviderPicker, btnGhost, btnPrimary, btnSoft, card, errMsg, field, useAIJob, useProvider } from "./ui";
+import { AIBusy, Empty, Modal, ProviderPicker, btnGhost, btnPrimary, btnSoft, card, errMsg, field, useAIJob, useProvider, useGuest } from "./ui";
 
 const ORDER = ["證件", "金錢", "電子", "衣物", "盥洗", "藥品", "出發前", "其他"];
 const ICON = { 證件: "🛂", 金錢: "💵", 電子: "🔌", 衣物: "👕", 盥洗: "🪥", 藥品: "💊", 出發前: "📋", 其他: "📦" };
@@ -82,6 +82,7 @@ function Section({ name, items, onChange, tripId }) {
 }
 
 export default function Checklist({ trip, onChange }) {
+  const guest = useGuest();
   const [aiOpen, setAiOpen] = useState(false);
   const [onlyUndone, setOnlyUndone] = useState(false);
   const [newSec, setNewSec] = useState("");
@@ -104,7 +105,7 @@ export default function Checklist({ trip, onChange }) {
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-black text-slate-700">行前準備 {s.checks_done}/{s.checks_total}</p>
           <div className="flex-1" />
-          <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110">✨ AI 補清單</button>
+          {!guest && <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-110">✨ AI 補清單</button>}
           <button onClick={() => run(applyTemplate(trip.id, "overseas"))} className={`${btnSoft} px-3 py-1.5 text-xs`}>＋ 出國範本</button>
           <button onClick={() => run(applyTemplate(trip.id, "domestic"))} className={`${btnSoft} px-3 py-1.5 text-xs`}>＋ 國內範本</button>
         </div>
@@ -121,7 +122,7 @@ export default function Checklist({ trip, onChange }) {
         {msg && <p className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-700">{msg}</p>}
       </div>
       {trip.checks.length === 0 && extraSecs.length === 0 ? (
-        <Empty icon="✅" title="還沒有行前清單">按上面的「出國範本」一鍵帶入常用清單（護照、轉接頭、網卡…），或請 AI 依目的地補齊。</Empty>
+        <Empty icon="✅" title="還沒有行前清單">按上面的「出國範本」一鍵帶入常用清單（護照、轉接頭、網卡…）{guest ? "。" : "，或請 AI 依目的地補齊。"}</Empty>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {secs.map((sec) => (list(sec).length > 0 || !onlyUndone ? <Section key={sec} name={sec} items={list(sec)} onChange={onChange} tripId={trip.id} /> : null))}

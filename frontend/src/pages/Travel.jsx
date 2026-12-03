@@ -10,6 +10,7 @@ import Stays from "../components/travel/Stays.jsx";
 import TripBudget from "../components/travel/TripBudget.jsx";
 import Checklist from "../components/travel/Checklist.jsx";
 import Files from "../components/travel/Files.jsx";
+import ShareModal from "../components/travel/ShareModal.jsx";
 import { Empty, btnPrimary, errMsg, md, money } from "../components/travel/ui";
 
 const TABS = [
@@ -149,6 +150,7 @@ function TripDetail({ id }) {
   const [trip, setTrip] = useState(null);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   function reload() {
     return getTrip(id).then(setTrip).catch((e) => setErr(errMsg(e)));
@@ -180,6 +182,7 @@ function TripDetail({ id }) {
       <div className="flex items-center gap-2">
         <Link to="/travel" className="rounded-lg px-2 py-1 text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700">‹ 旅遊</Link>
         <div className="flex-1" />
+        <button onClick={() => setSharing(true)} className="rounded-lg px-2.5 py-1 text-sm font-semibold text-indigo-600 hover:bg-indigo-50">🔗 分享</button>
         <button onClick={() => setEditing(true)} className="rounded-lg px-2.5 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100">✎ 編輯</button>
         <button onClick={remove} className="rounded-lg px-2.5 py-1 text-sm text-slate-300 hover:bg-rose-50 hover:text-rose-500">刪除</button>
       </div>
@@ -210,6 +213,7 @@ function TripDetail({ id }) {
       {tab === "checklist" && <Checklist {...props} />}
       {tab === "files" && <Files {...props} />}
 
+      {sharing && <ShareModal trip={trip} onClose={() => setSharing(false)} />}
       {editing && <TripForm initial={trip} onClose={() => setEditing(false)} onSaved={(t) => { setTrip(t); setEditing(false); }} />}
     </div>
   );

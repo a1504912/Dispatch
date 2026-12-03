@@ -17,11 +17,14 @@ import Games from "./pages/Games.jsx";
 import Agents from "./pages/Agents.jsx";
 import Settings from "./pages/Settings.jsx";
 import Login from "./pages/Login.jsx";
+import SharedTrip from "./pages/SharedTrip.jsx";
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* 旅程分享連結：不用登入、不套側邊欄 */}
+      <Route path="/share/trip/:token" element={<SharedTrip />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />

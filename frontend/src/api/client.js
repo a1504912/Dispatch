@@ -40,7 +40,8 @@ client.interceptors.response.use(
     if (
       err.response?.status === 401 &&
       !err.config?.url?.includes("/api/auth/") &&
-      window.location.pathname !== "/login"
+      window.location.pathname !== "/login" &&
+      !window.location.pathname.startsWith("/share/")
     ) {
       setToken("");
       window.location.href = "/login";

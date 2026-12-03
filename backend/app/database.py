@@ -110,6 +110,9 @@ def init_db() -> None:
             sb_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(splitbill)"))]
             if sb_cols and "offset_ids" not in sb_cols:
                 conn.execute(text("ALTER TABLE splitbill ADD COLUMN offset_ids TEXT"))
+            tc_cols = [row[1] for row in conn.execute(text("PRAGMA table_info(tripcheck)"))]
+            if tc_cols and "share_id" not in tc_cols:
+                conn.execute(text("ALTER TABLE tripcheck ADD COLUMN share_id INTEGER"))
             conn.commit()
 
             # 記事本內容：事件（topic）底下的子內容用 parent_id 掛在事件上

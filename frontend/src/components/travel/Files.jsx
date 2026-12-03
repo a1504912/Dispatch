@@ -2,12 +2,13 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { deleteTripFile, ensureNotebook, uploadTripFile } from "../../api/travel";
 import { authUrl } from "../../api/client";
-import { Empty, btnSoft, card, errMsg, fileUrl, pastedImages, prepImage } from "./ui";
+import { Empty, btnSoft, card, errMsg, fileUrl, pastedImages, prepImage, useGuest } from "./ui";
 
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export default function Files({ trip, onChange }) {
   const navigate = useNavigate();
+  const guest = useGuest();
   const [busy, setBusy] = useState("");
   const [drag, setDrag] = useState(false);
   const images = trip.files.filter((f) => f.mime.startsWith("image/"));
@@ -48,7 +49,7 @@ export default function Files({ trip, onChange }) {
         <input type="file" multiple className="hidden" onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
       </label>
 
-      <div className={`${card} flex flex-wrap items-center gap-2`}>
+      {!guest && <div className={`${card} flex flex-wrap items-center gap-2`}>
         <span className="text-sm text-slate-600">📒 訂房信、聊天截圖這類也可以丟進這趟的記事本（可以加密）</span>
         <div className="flex-1" />
         {trip.notebook_exists ? (
@@ -56,7 +57,7 @@ export default function Files({ trip, onChange }) {
         ) : (
           <button onClick={async () => onChange(await ensureNotebook(trip.id))} className={`${btnSoft} px-3 py-1.5 text-xs`}>建立記事本</button>
         )}
-      </div>
+      </div>}
 
       {trip.files.length === 0 ? (
         <Empty icon="🗂️" title="還沒有檔案">訂好機票、飯店後把確認信截圖丟進來，出國時打開就有，不用翻信箱。</Empty>

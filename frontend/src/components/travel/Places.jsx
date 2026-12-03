@@ -43,7 +43,7 @@ import {
   twd,
   useAIJob,
   useProvider,
-  wd,
+  wd, useGuest
 } from "./ui";
 import TripMap from "./TripMap.jsx";
 import MiniMap from "./MiniMap.jsx";
@@ -543,6 +543,7 @@ function PlaceCard({ trip, p, scheduled, onEdit, onSchedule, onChange }) {
 }
 
 export default function Places({ trip, onChange }) {
+  const guest = useGuest();
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
   const [area, setArea] = useState("");
@@ -608,7 +609,7 @@ export default function Places({ trip, onChange }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => setForm({})} className={btnPrimary}>＋ 新增地點</button>
-        <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 推薦／從截圖整理</button>
+        {!guest && <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 推薦／從截圖整理</button>}
         {noPhoto > 0 && (
           <button onClick={findPhotos} disabled={Boolean(photoBusy)} className="rounded-xl bg-white px-3.5 py-2 text-sm font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60">
             {photoBusy || `🖼 自動找照片（${noPhoto}）`}
@@ -679,8 +680,7 @@ export default function Places({ trip, onChange }) {
       {trip.places.length === 0 ? (
         <Empty icon="📍" title="還沒有想去的地方">
           把景點、餐廳、想逛的店都丟進來，再用篩選（區域、雨天可去、必去…）挑出來排行程。
-          <br />
-          懶得找？按「✨ AI 推薦」，或丟一張 IG／部落格截圖讓 AI 整理。
+          {!guest && <><br />懶得找？按「✨ AI 推薦」，或丟一張 IG／部落格截圖讓 AI 整理。</>}
         </Empty>
       ) : list.length === 0 ? (
         <p className="py-10 text-center text-sm text-slate-400">沒有符合篩選的地方</p>

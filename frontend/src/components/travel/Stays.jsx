@@ -24,7 +24,7 @@ import {
   pastedImages,
   prepImage,
   useAIJob,
-  useProvider,
+  useProvider, useGuest
 } from "./ui";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -332,6 +332,7 @@ function CompareTable({ trip, list, best, onOpen }) {
 
 /* ---------- 一張卡 ---------- */
 function StayCard({ trip, s, best, onEdit, onStatus }) {
+  const guest = useGuest();
   const badges = [
     best.price === s.id && "💰 最便宜",
     best.rating === s.id && "⭐ 評分最高",
@@ -375,14 +376,14 @@ function StayCard({ trip, s, best, onEdit, onStatus }) {
         {s.distance && <p className="text-[11px] text-slate-500">🚶 {s.distance}</p>}
         {s.pros && <p className="text-[11px] text-emerald-700">👍 {s.pros}</p>}
         {s.cons && <p className="text-[11px] text-rose-600">👎 {s.cons}</p>}
-        {s.status === "booked" && <p className="text-[11px] text-slate-400">{s.tx_id ? "💰 已記帳" : "還沒記帳"}</p>}
+        {s.status === "booked" && !guest && <p className="text-[11px] text-slate-400">{s.tx_id ? "💰 已記帳" : "還沒記帳"}</p>}
         <div className="mt-auto flex flex-wrap gap-1 pt-1">
           {s.status !== "favorite" && s.status !== "booked" && <button onClick={() => onStatus("favorite")} className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-200">⭐ 首選</button>}
           {s.status !== "backup" && s.status !== "booked" && <button onClick={() => onStatus("backup")} className="rounded-lg bg-sky-100 px-2 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-200">Plan B</button>}
           {s.status !== "booked" ? (
             <button onClick={() => onStatus("booked")} className="rounded-lg bg-emerald-500 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-600">✓ 已訂</button>
           ) : (
-            !s.tx_id && <button onClick={() => onStatus("record")} className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100">💰 記帳</button>
+            !s.tx_id && !guest && <button onClick={() => onStatus("record")} className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100">💰 記帳</button>
           )}
           {s.status !== "rejected" ? (
             <button onClick={() => onStatus("rejected")} className="rounded-lg px-2 py-1 text-[11px] text-slate-400 hover:bg-slate-100">淘汰</button>
@@ -399,6 +400,7 @@ function StayCard({ trip, s, best, onEdit, onStatus }) {
 }
 
 export default function Stays({ trip, onChange }) {
+  const guest = useGuest();
   const [view, setView] = useState(() => (window.innerWidth >= 768 ? "cards" : "cards"));
   const [form, setForm] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -452,7 +454,7 @@ export default function Stays({ trip, onChange }) {
     try {
       const out = await patchStay(s.id, { status: st });
       onChange(out);
-      if (st === "booked" && !s.tx_id && s.total_twd != null && window.confirm(`「${s.hotel}」標成已訂！要順便記一筆帳嗎？（${money(s.total_twd)}）`)) setTx({ stay: s });
+      if (!guest && st === "booked" && !s.tx_id && s.total_twd != null && window.confirm(`「${s.hotel}」標成已訂！要順便記一筆帳嗎？（${money(s.total_twd)}）`)) setTx({ stay: s });
     } catch (e) {
       window.alert(errMsg(e));
     }
@@ -462,7 +464,7 @@ export default function Stays({ trip, onChange }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={() => setForm({})} className={btnPrimary}>＋ 新增候選</button>
-        <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 讀訂房截圖</button>
+        {!guest && <button onClick={() => setAiOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm hover:brightness-110">✨ AI 讀訂房截圖</button>}
         <div className="flex-1" />
         <div className="flex rounded-xl bg-slate-100 p-0.5 text-xs font-semibold">
           {[["cards", "🗂 卡片"], ["table", "⚖️ 比較表"]].map(([k, l]) => (
@@ -543,7 +545,7 @@ export default function Stays({ trip, onChange }) {
           }}
         />
       )}
-      {tx && (
+      {tx && !guest && (
         <TxHost
           initial={{
             kind: "expense",
