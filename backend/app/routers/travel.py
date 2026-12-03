@@ -1996,15 +1996,76 @@ def _nominatim(q: str, trip: Trip) -> Optional[tuple[float, float]]:
     return hit
 
 
-def _locate(trip: Trip, name: str, address: str) -> Optional[tuple[float, float]]:
-    """先用地址，查不到再用「名稱 目的地」、名稱。"""
-    tries = [x for x in [address.strip(), f"{name} {trip.destination}".strip(), name.strip()] if x]
+VAGUE_ADDR = {"澳門", "澳门", "macau", "macao", "香港", "hong kong", "台灣", "台湾", "日本", "中國", "中国"}
+
+
+def _near(trip: Trip, hit: Optional[tuple[float, float]]) -> Optional[tuple[float, float]]:
+    """離目的地太遠（同名的別處）就不要。"""
+    if not hit or trip.lat is None or trip.lon is None:
+        return hit
+    from math import asin, cos, radians, sin, sqrt
+
+    dlat, dlon = radians(hit[0] - trip.lat), radians(hit[1] - trip.lon)
+    a = sin(dlat / 2) ** 2 + cos(radians(trip.lat)) * cos(radians(hit[0])) * sin(dlon / 2) ** 2
+    return hit if 2 * 6371 * asin(sqrt(a)) <= 300 else None
+
+
+def _photon(q: str, trip: Trip) -> Optional[tuple[float, float]]:
+    """Photon（也是 OpenStreetMap 資料，但模糊比對比較厲害，中文店名比較找得到）。"""
+    key = f"photon|{trip.country}|{q}"
+    if key in _GEO_CACHE:
+        return _GEO_CACHE[key]
+    params = {"q": q, "limit": 3}
+    if trip.lat is not None and trip.lon is not None:
+        params.update({"lat": trip.lat, "lon": trip.lon})
+    try:
+        r = httpx.get("https://photon.komoot.io/api/", params=params, timeout=12.0,
+                      headers={"User-Agent": "Dispatch-travel-planner/1.0"})
+        feats = (r.json().get("features") or []) if r.status_code == 200 else []
+    except Exception:  # noqa: BLE001
+        feats = []
+    hit = None
+    for f in feats:
+        props = f.get("properties") or {}
+        if trip.country and str(props.get("countrycode") or "").upper() not in ("", trip.country.upper()):
+            continue
+        lon, lat = (f.get("geometry") or {}).get("coordinates") or [None, None]
+        if lat is not None:
+            hit = _near(trip, (float(lat), float(lon)))
+            if hit:
+                break
+    _GEO_CACHE[key] = hit
+    return hit
+
+
+def _locate(trip: Trip, name: str, address: str, url: str = "") -> Optional[tuple[float, float]]:
+    """Google 地圖網址先讀網頁裡的座標；再用地址、「名稱 目的地」、名稱查 OpenStreetMap，最後用 Photon 模糊找。"""
+    if url and _is_gmaps(url):
+        try:
+            info = scrape_place(url)
+            if info.get("lat") is not None:
+                hit = _near(trip, (info["lat"], info["lon"]))
+                if hit:
+                    return hit
+        except HTTPException:
+            pass
+    addr = address.strip()
+    if addr.lower() in VAGUE_ADDR or addr == name.strip() or len(addr) <= 3:
+        addr = ""  # 只寫「澳門」這種地址查了也只會落在市中心
+    tries = [x for x in [addr, f"{name} {trip.destination}".strip(), name.strip()] if x]
     seen = set()
     for q in tries:
         if q in seen:
             continue
         seen.add(q)
-        hit = _nominatim(q, trip)
+        try:
+            hit = _near(trip, _nominatim(q, trip))
+        except HTTPException:
+            hit = None  # 這個服務連不到就換下一個方法
+        if hit:
+            return hit
+    for q in dict.fromkeys(x for x in [f"{name} {trip.destination}".strip(), name.strip(), addr] if x):
+        hit = _photon(q, trip)
         if hit:
             return hit
     return None
@@ -2022,17 +2083,17 @@ def geocode_trip(trip_id: int, session: Session = Depends(get_session)):
         with Session(engine) as s2:
             trip = s2.get(Trip, trip_id)
             places = {p.id: p for p in _all(s2, TripPlace, trip.id)}
-            todo = [("place", p, p.name, p.address) for p in places.values() if p.lat is None and p.status != "skip"]
-            todo += [("stay", st, st.hotel, "") for st in _all(s2, TripStay, trip.id)
+            todo = [("place", p, p.name, p.address, p.url) for p in places.values() if p.lat is None and p.status != "skip"]
+            todo += [("stay", st, st.hotel, "", st.url) for st in _all(s2, TripStay, trip.id)
                      if st.lat is None and st.status in ("booked", "favorite", "backup")]
             for it in _all(s2, TripItem, trip.id):
                 if it.lat is not None or it.kind == "transport":
                     continue
                 if it.place_id and it.place_id in places:
                     continue  # 用地點的座標
-                todo.append(("item", it, it.title, it.address))
-            for _kind, obj, name, address in todo[:80]:
-                hit = _locate(trip, name, address)
+                todo.append(("item", it, it.title, it.address, it.url))
+            for _kind, obj, name, address, url in todo[:80]:
+                hit = _locate(trip, name, address, url)
                 if hit:
                     obj.lat, obj.lon = hit
                     s2.add(obj)
@@ -2219,6 +2280,22 @@ def _generic_desc(desc: str) -> bool:
 WD_ZH = {"Mo": "一", "Tu": "二", "We": "三", "Th": "四", "Fr": "五", "Sa": "六", "Su": "日", "PH": "國定假日"}
 
 
+def _coords_from_gmaps_html(body: str) -> Optional[tuple[float, float]]:
+    """Google 地圖頁面沒地址也有座標：預覽圖（staticmap 的 center／markers）或頁面初始畫面的中心點。"""
+    b = htmllib.unescape(body)
+    for pat in (r"staticmap\?[^\"'\s]*?(?:center|markers)=(-?\d{1,2}\.\d+)(?:%2C|,)(-?\d{1,3}\.\d+)",
+                r"[?&]ll=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)"):
+        m = re.search(pat, b)
+        if m:
+            return float(m.group(1)), float(m.group(2))
+    m = re.search(r"APP_INITIALIZATION_STATE=\[\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]", b)
+    if m:
+        lon, lat = float(m.group(2)), float(m.group(3))
+        if abs(lat) > 0.01 or abs(lon) > 0.01:
+            return lat, lon
+    return None
+
+
 def _osm_hours(v: str) -> str:
     """OSM 的營業時間（Mo-Fr 10:00-22:00; Sa,Su 09:00-23:00）→ 週一–五 10:00-22:00；週六,日 …"""
     if not v:
@@ -2298,6 +2375,10 @@ def scrape_place(url: str) -> dict:
         info["error"] = str(exc)[:200]
         body = ""
     info.update({k: v for k, v in _gmaps(info["final_url"]).items() if v is not None})
+    if body and info.get("lat") is None and _is_gmaps(info["final_url"]):
+        hit = _coords_from_gmaps_html(body)
+        if hit:
+            info["lat"], info["lon"] = hit
     if body:
         p = _PageParser()
         try:
@@ -2315,7 +2396,9 @@ def scrape_place(url: str) -> dict:
             if parts and not re.search(r"google", parts[0], re.I):
                 info.setdefault("name", parts[0])
                 if len(parts) > 1 and not re.search(r"google", parts[-1], re.I):
-                    info["address"] = " ".join(parts[1:])[:200]
+                    addr = " ".join(parts[1:])[:200]
+                    if addr.strip().lower() not in VAGUE_ADDR:  # 只寫「澳門」不算地址，等等用座標反查
+                        info["address"] = addr
             m = re.search(r"([1-5](?:\.\d)?)\s*(?:★|stars?|顆星)", desc)
             if m:
                 info["rating"] = float(m.group(1))
@@ -2420,6 +2503,10 @@ def place_from_url(trip_id: int, d: FromUrlIn, session: Session = Depends(get_se
                         base[k] = ai[k]
                 if ai.get("name") and len(base["name"]) > 30:  # 讀到的是一長串文章標題 → 用 AI 整理的名稱
                     base["name"] = ai["name"]
+        if base["name"] and base.get("lat") is None:
+            hit = _locate(trip, base["name"], base.get("address") or "")
+            if hit:
+                base["lat"], base["lon"] = hit
         if not base["name"]:
             raise HTTPException(424, "這個網址讀不到地點名稱，請手動新增" + (f"（{info['error']}）" if info.get("error") else ""))
         return {"place": base, "read": {k: info.get(k) for k in ("final_url", "title", "error") if info.get(k)}}
