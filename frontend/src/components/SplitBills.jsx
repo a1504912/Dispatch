@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { listMembers, createMember, updateMember, deleteMember } from "../api/members";
-import { listSplitBills, createSplitBill, deleteSplitBill } from "../api/splitbills";
+import { listSplitBills, createSplitBill, updateSplitBill, deleteSplitBill } from "../api/splitbills";
 import { listSettlements, createSettlement, deleteSettlement, offsetPreview } from "../api/settlements";
 import { listAccounts } from "../api/accounts";
 import { evalExpr, hasOperator } from "../calc";
@@ -101,7 +101,7 @@ function MembersModal({ open, members, onClose, onChanged }) {
 }
 
 /* ---------------- 新增分帳 ---------------- */
-function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
+function SplitBillModal({ open, initial, members, expenseCats, onClose, onSaved }) {
   const [title, setTitle] = useState("");
   const [total, setTotal] = useState("");
   const [date, setDate] = useState(todayStr());
@@ -113,6 +113,30 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
 
   useEffect(() => {
     if (!open) return;
+    if (initial) {
+      // 編輯：帶入原本的內容；份數法存的是算好的金額，改用「各自指定」帶出每人金額
+      let arr = [];
+      try {
+        arr = JSON.parse(initial.shares || "[]");
+      } catch {
+        arr = [];
+      }
+      const c = {};
+      const w = {};
+      arr.forEach((x) => {
+        c[String(x.who)] = true;
+        w[String(x.who)] = String(x.value ?? "");
+      });
+      setChecked(c);
+      setInputs(w);
+      setTitle(initial.title || "");
+      setTotal(String(initial.total ?? ""));
+      setDate(String(initial.date || todayStr()));
+      setCategory(initial.category || "");
+      setPayer(String(initial.payer || "self"));
+      setMethod(initial.method === "equal" ? "equal" : "exact");
+      return;
+    }
     // 預設全員參與、份數各 1
     const c = { self: true };
     const w = { self: "1" };
@@ -128,7 +152,7 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
     setCategory("");
     setPayer("self");
     setMethod("equal");
-  }, [open, members]);
+  }, [open, members, initial]);
 
   if (!open) return null;
 
@@ -150,7 +174,7 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
   async function save() {
     if (!canSave) return;
     const arr = parts.map((p) => ({ who: p, value: shares[p] || 0 }));
-    await createSplitBill({
+    const body = {
       title: title.trim(),
       total: totalNum,
       date,
@@ -158,8 +182,15 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
       payer,
       method,
       shares: JSON.stringify(arr),
-      note: "",
-    });
+      note: initial?.note || "",
+    };
+    try {
+      if (initial) await updateSplitBill(initial.id, body);
+      else await createSplitBill(body);
+    } catch (e) {
+      window.alert(e?.response?.data?.detail || e.message || "儲存失敗");
+      return;
+    }
     onSaved();
   }
 
@@ -167,7 +198,7 @@ function SplitBillModal({ open, members, expenseCats, onClose, onSaved }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
       <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-lg font-black text-slate-900">新增分帳</h2>
+          <h2 className="text-lg font-black text-slate-900">{initial ? "編輯分帳" : "新增分帳"}</h2>
           <button onClick={onClose} className="rounded-md px-2 text-slate-400 hover:text-slate-600">✕</button>
         </div>
 
@@ -470,10 +501,11 @@ const parseIds = (raw) => {
  * 其餘的還款（和反方向的帳）照時間先抵最早的帳，剩下沒抵完的就是還欠的。
  * sign > 0：對方欠你（列對方該付的分帳）；sign < 0：你欠對方（列你該付的分帳）。
  */
-function outstandingItems(who, bills, settlements, sign) {
+function outstandingItems(who, bills, settlements, sign, other = "對方") {
   const plus = []; // 讓「欠款」增加的項目
-  let minus = 0; // 沒指定項目、從最早開始抵的總額
+  const pool = []; // 沒指定項目、從最早開始抵的來源 {date, label, amt}
   let paid = 0;
+  const md = (d) => String(d).slice(5).replace("-", "/");
   for (const bill of bills) {
     let shares = [];
     try {
@@ -488,42 +520,52 @@ function outstandingItems(who, bills, settlements, sign) {
     else if (String(bill.payer) === who) v = -(smap.self || 0);
     if (!v) continue;
     const signed = v * sign;
-    if (signed > 0) plus.push({ id: bill.id, date: String(bill.date), title: bill.title, category: bill.category, amount: signed, total: bill.total, left: signed });
+    if (signed > 0) plus.push({ id: bill.id, date: String(bill.date), title: bill.title, category: bill.category, amount: signed, total: bill.total, left: signed, used: [] });
     else {
-      minus += -signed;
+      // 反方向的帳（例：對方欠你，但這筆是對方先幫你付）→ 互相抵掉
+      pool.push({ date: String(bill.date), label: `${bill.title}・${bill.payer === "self" ? "你" : other}先付互抵`, amt: -signed });
       paid += -signed;
     }
   }
-  plus.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
   const targeted = [];
   for (const st of settlements) {
     if (String(st.member_id) !== who) continue;
     const v = (st.direction === "in" ? -st.amount : st.amount) * sign;
-    if (v > 0) plus.push({ date: String(st.date), title: st.direction === "in" ? "收款超過的部分" : "你先付給對方", amount: v, left: v, settlement: true });
+    if (v > 0) plus.push({ date: String(st.date), title: st.direction === "in" ? "收款超過的部分" : "你先付給對方", amount: v, left: v, settlement: true, used: [] });
     else {
       paid += -v;
+      const label = `${md(st.date)} ${st.direction === "in" ? "收款" : "還款"}`;
       const ids = parseIds(st.bill_ids);
-      if (ids.length) targeted.push([ids, -v]);
-      else minus += -v;
+      if (ids.length) targeted.push([ids, -v, String(st.date), label]);
+      else pool.push({ date: String(st.date), label, amt: -v });
     }
   }
-  plus.sort((a, b) => a.date.localeCompare(b.date));
+  plus.sort((a, b) => a.date.localeCompare(b.date) || (a.id ?? 0) - (b.id ?? 0));
   // 指定項目的還款：先扣那幾筆，用不完的併進「從最早開始抵」
-  for (const [ids, amt] of targeted) {
+  for (const [ids, amt, date, label] of targeted) {
     let m = amt;
     for (const it of plus) {
       if (m <= 0) break;
       if (it.id == null || !ids.includes(it.id)) continue;
       const use = Math.min(it.left, m);
+      if (use > 0.004) it.used.push({ label: `${label}（指定這筆）`, amt: use });
       it.left -= use;
       m -= use;
     }
-    minus += m;
+    if (m > 0.004) pool.push({ date, label, amt: m });
   }
+  // 其餘照時間：最早的錢先抵最早的帳（記下每一筆是被誰抵掉的，畫面上看得到算式）
+  pool.sort((a, b) => a.date.localeCompare(b.date));
+  let pi = 0;
   for (const it of plus) {
-    const use = Math.min(it.left, minus);
-    it.left -= use;
-    minus -= use;
+    while (it.left > 0.004 && pi < pool.length) {
+      const src = pool[pi];
+      const use = Math.min(it.left, src.amt);
+      it.left -= use;
+      src.amt -= use;
+      if (use > 0.004) it.used.push({ label: src.label, amt: use });
+      if (src.amt <= 0.004) pi++;
+    }
   }
   const all = plus.map((it) => {
     const left = r2(it.left);
@@ -561,6 +603,7 @@ export default function SplitBills({ expenseCats = [] }) {
   const [membersOpen, setMembersOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [settleFor, setSettleFor] = useState(null); // {id,name,emoji,net}
+  const [editBill, setEditBill] = useState(null); // 正在編輯的分帳單
   const [picks, setPicks] = useState(() => new Set()); // 勾的分帳（要先還的）
   // 篩選：看誰、看什麼、狀態、關鍵字、月份
   const [person, setPerson] = useState("all");
@@ -648,8 +691,8 @@ export default function SplitBills({ expenseCats = [] }) {
   // 一個人的所有項目（他要給你的＋你要給他的），各自算出還了多少
   function itemsOf(who) {
     if (!itemsCache[who]) {
-      const a = outstandingItems(who, bills, settlements, 1).all;
-      const b = outstandingItems(who, bills, settlements, -1).all;
+      const a = outstandingItems(who, bills, settlements, 1, nameOf(who)).all;
+      const b = outstandingItems(who, bills, settlements, -1, nameOf(who)).all;
       itemsCache[who] = [...a, ...b].filter((it) => !it.settlement || it.status !== "paid").sort((x, y) => y.date.localeCompare(x.date));
     }
     return itemsCache[who];
@@ -828,11 +871,23 @@ export default function SplitBills({ expenseCats = [] }) {
                               {it.sign > 0 ? `${nameOf(who)} 要給你` : `你要給 ${nameOf(who)}`} {money(it.amount)}
                               {it.total != null && `・整筆 ${money(it.total)}`}
                             </span>
+                            {it.used?.length > 0 && it.status !== "unpaid" && (
+                              <span className={`block text-[11px] ${it.status === "partial" ? "text-amber-700" : "text-slate-400"}`} title="這筆被哪些錢抵掉">
+                                {money(it.amount)}
+                                {it.used.map((u, k) => (
+                                  <span key={k}> − {money(u.amt)}<span className="opacity-70">（{u.label}）</span></span>
+                                ))}
+                                {" "}＝ {money(it.left)}
+                              </span>
+                            )}
                           </span>
                           <StatusBadge status={it.status} />
                           <b className={`w-16 shrink-0 text-right tabular-nums ${it.status === "paid" ? "text-slate-300 line-through" : it.sign > 0 ? "text-emerald-700" : "text-red-500"}`}>
                             {money(it.status === "paid" ? it.amount : it.left)}
                           </b>
+                          {it.id != null && (
+                            <button onClick={() => setEditBill(bills.find((b) => b.id === it.id) || null)} className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-indigo-50 hover:text-indigo-600 sm:opacity-0 sm:group-hover/row:opacity-100" title="編輯這筆分帳">✏️</button>
+                          )}
                           {it.id != null ? (
                             <button onClick={() => removeItem(it)} className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-rose-50 hover:text-rose-500 sm:opacity-0 sm:group-hover/row:opacity-100" title="刪除這筆分帳">🗑</button>
                           ) : (
@@ -922,6 +977,7 @@ export default function SplitBills({ expenseCats = [] }) {
                     </p>
                   </div>
                   <span className="shrink-0 text-lg font-black text-slate-800">{money(bill.total)}</span>
+                  <button onClick={() => setEditBill(bill)} className="shrink-0 rounded-md px-1 text-slate-300 transition hover:text-indigo-600 sm:opacity-0 sm:group-hover:opacity-100" title="編輯">✏️</button>
                   <button onClick={() => handleDeleteBill(bill)} className="shrink-0 rounded-md px-1 text-slate-300 transition hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100">✕</button>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -941,7 +997,7 @@ export default function SplitBills({ expenseCats = [] }) {
         <SettleModal
           target={settleFor}
           accounts={accounts}
-          items={outstandingItems(String(settleFor.id), bills, settlements, settleFor.net > 0 ? 1 : -1).items}
+          items={outstandingItems(String(settleFor.id), bills, settlements, settleFor.net > 0 ? 1 : -1, settleFor.name).items}
           onClose={() => setSettleFor(null)}
           onSaved={() => {
             setSettleFor(null);
@@ -953,12 +1009,14 @@ export default function SplitBills({ expenseCats = [] }) {
 
       <MembersModal open={membersOpen} members={members} onClose={() => setMembersOpen(false)} onChanged={reload} />
       <SplitBillModal
-        open={addOpen}
+        open={addOpen || !!editBill}
+        initial={editBill}
         members={members}
         expenseCats={expenseCats}
-        onClose={() => setAddOpen(false)}
+        onClose={() => { setAddOpen(false); setEditBill(null); }}
         onSaved={() => {
           setAddOpen(false);
+          setEditBill(null);
           reload();
         }}
       />

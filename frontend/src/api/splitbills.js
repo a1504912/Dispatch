@@ -37,3 +37,10 @@ export async function getSplitSummary() {
   const { data } = await client.get("/api/splitbills/summary");
   return data;
 }
+
+export async function updateSplitBill(id, bill) {
+  if (SUPABASE_MODE) return orThrow(await supabase.from("splitbills").update(bill).eq("id", id).select().single());
+  if (LOCAL_MODE) return store.update(KEYS.splitbills, id, bill);
+  const { data } = await client.put(`/api/splitbills/${id}`, bill);
+  return data;
+}

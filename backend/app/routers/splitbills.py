@@ -115,6 +115,41 @@ def create_bill(payload: SplitBillCreate, session: Session = Depends(get_session
     return bill
 
 
+@router.put("/{bill_id}", response_model=SplitBill)
+def update_bill(bill_id: int, payload: SplitBillCreate, session: Session = Depends(get_session)):
+    """編輯分帳（金額、誰付、誰分攤…）。朋友先付時自動記的「我那一份」跟著改；我先付時綁的記帳不動。"""
+    bill = session.get(SplitBill, bill_id)
+    if not bill:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if not (payload.title or "").strip() or payload.total <= 0:
+        raise HTTPException(status_code=400, detail="項目和金額要填")
+    old_payer = bill.payer
+    for k, v in payload.model_dump().items():
+        setattr(bill, k, v)
+    session.add(bill)
+    owed = [t for t in session.exec(select(Transaction).where(Transaction.split_bill_id == bill_id)).all()
+            if old_payer != "self" and t.account_id is None and t.kind == "expense"]
+    mine = self_share(bill)
+    if bill.payer != "self" and mine > 0.004:
+        if owed:
+            t = owed[0]
+            m = session.get(LedgerMember, int(bill.payer)) if str(bill.payer).isdigit() else None
+            t.amount, t.date = mine, bill.date
+            t.category = bill.category or t.category or "分帳"
+            t.note = f"{bill.title}（{m.name if m else '朋友'} 先付）"
+            session.add(t)
+            for extra in owed[1:]:
+                session.delete(extra)
+        else:
+            record_owed_tx(session, bill)
+    else:
+        for t in owed:
+            session.delete(t)
+    session.commit()
+    session.refresh(bill)
+    return bill
+
+
 @router.delete("/{bill_id}", status_code=204)
 def delete_bill(bill_id: int, session: Session = Depends(get_session)):
     bill = session.get(SplitBill, bill_id)
