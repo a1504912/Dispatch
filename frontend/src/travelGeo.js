@@ -12,8 +12,43 @@ export const CURRENCY_BY_COUNTRY = {
 
 export const CURRENCIES = ["TWD", "MOP", "HKD", "JPY", "KRW", "CNY", "THB", "SGD", "MYR", "VND", "PHP", "IDR", "USD", "EUR", "GBP", "AUD", "NZD", "CAD", "CHF"];
 
-export async function geocode(q) {
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=zh&format=json`;
+// 常去的目的地直接內建（Open-Meteo 用繁體中文常常查不到，例如「澳門」）
+const PRESETS = [
+  ["澳門", "Macau", 22.1987, 113.5439, "MO", ["澳门", "macau", "macao"]],
+  ["香港", "Hong Kong", 22.3193, 114.1694, "HK", ["hong kong", "hk"]],
+  ["東京", "Tokyo", 35.6762, 139.6503, "JP", ["东京", "tokyo"]],
+  ["大阪", "Osaka", 34.6937, 135.5023, "JP", ["osaka"]],
+  ["京都", "Kyoto", 35.0116, 135.7681, "JP", ["kyoto"]],
+  ["沖繩", "Okinawa", 26.2124, 127.6809, "JP", ["冲绳", "那霸", "okinawa", "naha"]],
+  ["北海道", "Sapporo", 43.0618, 141.3545, "JP", ["札幌", "sapporo", "hokkaido"]],
+  ["福岡", "Fukuoka", 33.5904, 130.4017, "JP", ["福冈", "fukuoka"]],
+  ["名古屋", "Nagoya", 35.1815, 136.9066, "JP", ["nagoya"]],
+  ["首爾", "Seoul", 37.5665, 126.978, "KR", ["首尔", "seoul"]],
+  ["釜山", "Busan", 35.1796, 129.0756, "KR", ["busan"]],
+  ["濟州島", "Jeju", 33.4996, 126.5312, "KR", ["济州", "濟州", "jeju"]],
+  ["曼谷", "Bangkok", 13.7563, 100.5018, "TH", ["bangkok"]],
+  ["清邁", "Chiang Mai", 18.7883, 98.9853, "TH", ["清迈", "chiang mai"]],
+  ["新加坡", "Singapore", 1.3521, 103.8198, "SG", ["singapore"]],
+  ["吉隆坡", "Kuala Lumpur", 3.139, 101.6869, "MY", ["kuala lumpur"]],
+  ["峇里島", "Bali", -8.6705, 115.2126, "ID", ["巴厘岛", "bali"]],
+  ["胡志明市", "Ho Chi Minh City", 10.8231, 106.6297, "VN", ["胡志明", "ho chi minh"]],
+  ["河內", "Hanoi", 21.0278, 105.8342, "VN", ["河内", "hanoi"]],
+  ["峴港", "Da Nang", 16.0544, 108.2022, "VN", ["岘港", "da nang"]],
+  ["上海", "Shanghai", 31.2304, 121.4737, "CN", ["shanghai"]],
+  ["北京", "Beijing", 39.9042, 116.4074, "CN", ["beijing"]],
+  ["宿霧", "Cebu", 10.3157, 123.8854, "PH", ["宿务", "cebu"]],
+  ["關島", "Guam", 13.4443, 144.7937, "GU", ["关岛", "guam"]],
+];
+
+function presetHits(q) {
+  const k = q.trim().toLowerCase();
+  return PRESETS.filter(([zh, en, , , , alias]) => [zh, en.toLowerCase(), ...alias].some((x) => x === k || (k.length >= 2 && x.includes(k)) || k.includes(x))).map(
+    ([zh, en, lat, lon, country]) => ({ name: zh, label: `${zh}・${en}`, lat, lon, country })
+  );
+}
+
+async function openMeteo(q, lang) {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=${lang}&format=json`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("搜尋失敗");
   const data = await res.json();
@@ -24,6 +59,22 @@ export async function geocode(q) {
     lon: r.longitude,
     country: r.country_code || "",
   }));
+}
+
+export async function geocode(q) {
+  const pre = presetHits(q);
+  let online = [];
+  try {
+    online = await openMeteo(q, "zh");
+    // 繁體查不到：試試英文名（有內建的就用內建的英文名）、再試英文介面
+    if (!online.length && pre.length) online = await openMeteo(pre[0].label.split("・")[1], "zh");
+    if (!online.length) online = await openMeteo(q, "en");
+  } catch (e) {
+    if (!pre.length) throw e;
+  }
+  // 內建的放最前面，線上結果去掉重複（同一個地方 5 公里內）
+  const near = (a, b) => Math.abs(a.lat - b.lat) < 0.05 && Math.abs(a.lon - b.lon) < 0.05;
+  return [...pre, ...online.filter((o) => !pre.some((p) => near(p, o)))].slice(0, 8);
 }
 
 const pad = (n) => String(n).padStart(2, "0");

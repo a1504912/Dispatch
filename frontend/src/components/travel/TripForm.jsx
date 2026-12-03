@@ -78,7 +78,8 @@ export default function TripForm({ initial, onClose, onSaved }) {
     }
   }
   async function pickGeo(g) {
-    const cur = CURRENCY_BY_COUNTRY[g.country] || f.currency;
+    // 已經自己選了幣別（例：澳門用港幣）就不要蓋掉；還是預設台幣才自動帶
+    const cur = f.currency === "TWD" ? CURRENCY_BY_COUNTRY[g.country] || f.currency : f.currency;
     set({ destination: f.destination || g.name, lat: g.lat, lon: g.lon, country: g.country, currency: cur });
     setGeo(null);
     if (cur !== "TWD" && cur !== f.currency) fetchFx(cur);
