@@ -351,9 +351,19 @@ export default function Ledger() {
   }
 
   async function handleDelete(t) {
-    if (!window.confirm("刪除這筆記錄？")) return;
-    await deleteTransaction(t.id);
+    const owed = t.split_bill_id && t.kind === "expense" && t.account_id == null;
+    const msg = owed
+      ? "刪除這筆記錄？\n\n這筆是「朋友代墊」自動記的：只刪記錄的話，分帳那邊還是會算你欠對方。整筆不要了請到「分帳」刪那張分帳單（記錄會一起刪）。"
+      : "刪除這筆記錄？";
+    if (!window.confirm(msg)) return false;
+    try {
+      await deleteTransaction(t.id);
+    } catch (e) {
+      window.alert(e?.response?.data?.detail || e.message || "刪除失敗");
+      return false;
+    }
     load();
+    return true;
   }
 
   const field =
@@ -612,7 +622,7 @@ export default function Ledger() {
       )}
 
       {/* 明細（超過高度就在這個框內捲，整頁不會變長） */}
-      <div className="space-y-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+      <div className="space-y-4 pb-36 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-0 lg:pr-1">
       {loading ? (
         <p className="py-12 text-center text-sm text-slate-400">載入中…</p>
       ) : grouped.length === 0 ? (
@@ -691,7 +701,7 @@ export default function Ledger() {
                         </span>
                         <button
                           onClick={() => handleDelete(t)}
-                          className="shrink-0 rounded-md px-0.5 text-slate-300 opacity-0 transition hover:text-rose-500 group-hover:opacity-100"
+                          className="shrink-0 rounded-md px-1.5 py-1 text-slate-300 transition hover:text-rose-500 sm:px-0.5 sm:py-0 sm:opacity-0 sm:group-hover:opacity-100"
                           title="刪除"
                         >
                           ✕
@@ -746,6 +756,12 @@ export default function Ledger() {
         categories={allCats}
         txs={txs}
         onManageCategories={() => setManagerOpen(true)}
+        onDelete={async (t) => {
+          if (!(await handleDelete(t))) return;
+          setTxModalOpen(false);
+          setEditingTx(null);
+          setLinkInvoiceId(null);
+        }}
         onClose={() => {
           setTxModalOpen(false);
           setEditingTx(null);

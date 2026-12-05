@@ -64,7 +64,7 @@ function computeShares(method, parts, total, inputs) {
   return out;
 }
 
-export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories }) {
+export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories, onDelete }) {
   const isEdit = Boolean(initial?.id);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -638,6 +638,10 @@ export default function TransactionModal({ open, initial, categories = [], txs =
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-5 py-4">
+          {/* 編輯時可以直接刪（手機上列表的 ✕ 容易被右下角按鈕擋住） */}
+          {isEdit && onDelete && (
+            <button onClick={() => onDelete(initial)} className="mr-auto rounded-xl px-3 py-2 text-sm font-semibold text-rose-500 hover:bg-rose-50">🗑 刪除</button>
+          )}
           <button onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">取消</button>
           <button onClick={handleSave} disabled={!canSave}
             className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-6 py-2 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:shadow-none">
