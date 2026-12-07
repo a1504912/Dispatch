@@ -790,8 +790,8 @@ function NotebookModal({ initial, showHidden, categories = [], defaultCategory =
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={() => !saving && onClose()}>
-      <div className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => !saving && onClose()}>
+      <div className="max-h-[92vh] sm:max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-black text-slate-900">{isEdit ? "記事本設定" : "新增記事本"}</h2>
         <div className="mt-4 space-y-4">
           <input

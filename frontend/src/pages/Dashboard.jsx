@@ -34,12 +34,12 @@ function StatCard({ emoji, label, value, hint, onClick, accent }) {
       type="button"
       onClick={onClick}
       disabled={!clickable}
-      className={`flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-left shadow-sm transition ${
+      className={`flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-left shadow-sm transition sm:gap-4 sm:px-5 sm:py-4 ${
         clickable ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-md" : "cursor-default"
       }`}
     >
       <div
-        className={`flex h-11 w-11 items-center justify-center rounded-xl text-xl ring-1 ${
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg ring-1 sm:h-11 sm:w-11 sm:text-xl ${
           accent === "red"
             ? "bg-red-50 ring-red-100"
             : accent === "amber"
@@ -50,13 +50,13 @@ function StatCard({ emoji, label, value, hint, onClick, accent }) {
         {emoji}
       </div>
       <div className="min-w-0">
-        <p className="text-xs font-medium text-slate-400">
+        <p className="truncate text-[11px] font-medium text-slate-400 sm:text-xs">
           {label}
           {clickable && <span className="ml-1 text-slate-300">›</span>}
         </p>
-        <p className="text-xl font-black text-slate-800">
+        <p className="truncate text-lg font-black text-slate-800 sm:text-xl">
           {value}
-          {hint && <span className="ml-1 text-xs font-medium text-slate-400">{hint}</span>}
+          {hint && <span className="ml-1 text-[11px] font-medium text-slate-400 sm:text-xs">{hint}</span>}
         </p>
       </div>
     </button>
@@ -68,11 +68,11 @@ function StatListModal({ open, title, empty, toolbar, children, onClose }) {
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex max-h-[92vh] sm:max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0rounded-2xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
@@ -565,12 +565,12 @@ export default function Dashboard() {
     .sort((a, b) => a.due_date.localeCompare(b.due_date));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-md:space-y-4">
       {/* 頁首 */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-md:gap-2">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">總覽</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">總覽</h1>
+          <p className="mt-1 text-sm text-slate-500 max-md:mt-0 max-md:text-xs">
             {today.toLocaleDateString("zh-TW", {
               year: "numeric",
               month: "long",
@@ -580,18 +580,18 @@ export default function Dashboard() {
             ，把今天交給你的團隊吧。
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2 max-md:w-full max-md:[&>*]:min-w-0 md:flex-wrap">
           {!NO_BACKEND && <GoogleSync onSynced={loadEvents} />}
           <button
             onClick={() => openNewEvent()}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95"
+            className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95 max-md:flex-1 max-md:px-2"
           >
             ＋ 新增行程
           </button>
           {!NO_BACKEND && (
             <button
               onClick={() => setImageModalOpen(true)}
-              className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95"
+              className="whitespace-nowrap rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95 max-md:flex-1 max-md:px-2"
             >
               ✨ AI 排程
             </button>
@@ -623,7 +623,7 @@ export default function Dashboard() {
       )}
 
       {/* 統計卡 */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           emoji="🔴"
           accent="red"

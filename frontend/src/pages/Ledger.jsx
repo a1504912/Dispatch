@@ -370,14 +370,14 @@ export default function Ledger() {
     "rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100";
 
   return (
-    <div className="max-w-6xl space-y-5">
+    <div className="max-w-6xl space-y-5 max-md:space-y-0">
       {/* 手機才顯示的頁首標題（桌面版標題移進左側選單頂端，跟右邊卡片對齊） */}
-      <h1 className="text-2xl font-black tracking-tight text-slate-900 lg:hidden">記帳</h1>
+      <h1 className="hidden text-2xl font-black tracking-tight text-slate-900 md:block lg:hidden">記帳</h1>
 
       {/* 內容區：手機上下排；桌面左側直向分頁 + 右側內容 */}
       <div className="lg:flex lg:items-start lg:gap-4">
       {/* 分頁：手機在上方橫向；桌面轉成左側直向選單，捲動時釘住 */}
-      <div className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto bg-slate-50/85 px-1 py-2 text-sm font-semibold backdrop-blur lg:mx-0 lg:w-28 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:bg-transparent lg:px-0 lg:py-0 lg:top-4 lg:backdrop-blur-none">
+      <div className="no-scrollbar sticky top-0 z-20 -mx-3 flex gap-1 overflow-x-auto bg-slate-100/90 px-3 py-2 text-sm font-semibold backdrop-blur sm:-mx-1 sm:px-1 lg:mx-0 lg:w-28 lg:shrink-0 lg:flex-col lg:self-start lg:overflow-visible lg:bg-transparent lg:px-0 lg:py-0 lg:top-4 lg:backdrop-blur-none">
         <h1 className="mb-3 hidden text-2xl font-black tracking-tight text-slate-900 lg:block">記帳</h1>
         {[
           ["records", "記錄"],

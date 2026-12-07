@@ -118,11 +118,11 @@ function CreateModal({ open, onClose, onSubmit }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+        className="w-full max-w-lg rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0 max-h-[92vh] overflow-y-autorounded-2xl bg-white p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-lg font-black text-slate-900">招募新員工 🎉</h2>
@@ -246,7 +246,7 @@ export default function Agents() {
       {/* 頁首 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">AI 員工</h1>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">AI 員工</h1>
           <p className="mt-1 text-sm text-slate-500">
             你的團隊目前有 {agents.length} 位成員，
             {agents.filter((a) => a.status === "active").length} 位正在工作中。

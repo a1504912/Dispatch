@@ -570,7 +570,7 @@ export default function Invest() {
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">📈 投資</h1>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">📈 投資</h1>
           <p className="text-xs text-slate-400">
             台股即時報價（約 5 秒延遲）{updatedAt && `・${updatedAt.toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })} 更新`}
           </p>

@@ -635,8 +635,8 @@ export default function Property() {
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">🏠 身家財產</h1>
-          <p className="text-xs text-slate-400">保險、車子、貴重物品、3C 家電、房產：購買資料、保固、保單、繳費日，到期前提醒你</p>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">🏠 身家財產</h1>
+          <p className="text-xs text-slate-400 max-md:hidden">保險、車子、貴重物品、3C 家電、房產：購買資料、保固、保單、繳費日，到期前提醒你</p>
         </div>
         <div className="flex gap-2">
           <button onClick={() => setModal({ type: "settings" })} className={`${btn} bg-white text-slate-600 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50`} title="提醒設定">⚙ 提醒</button>

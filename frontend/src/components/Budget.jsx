@@ -163,12 +163,12 @@ export default function Budget({ budgets = [], monthTxs = [], categories = [], m
           {catBudgets.length === 0 && <p className="text-sm text-slate-400">還沒有分類預算。可以幫特定分類(例如飲食)設上限。</p>}
           {catBudgets.length > 0 && otherCats.length > 0 && (
             <div className="rounded-xl border border-dashed border-slate-200 p-2.5">
-              <button onClick={() => setOtherOpen((v) => !v)} className="flex w-full items-center justify-between text-left text-sm">
-                <span className="font-medium text-slate-700">
+              <button onClick={() => setOtherOpen((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left text-sm">
+                <span className="min-w-0 font-medium text-slate-700">
                   <span className={`mr-1 inline-block text-xs text-slate-400 transition ${otherOpen ? "rotate-90" : ""}`}>▸</span>
-                  📦 其他分類 <span className="text-xs font-normal text-slate-400">（沒設預算的 {otherCats.length} 個）</span>
+                  📦 其他分類 <span className="block text-xs font-normal text-slate-400 sm:inline">（沒設預算的 {otherCats.length} 個）</span>
                 </span>
-                <span className={otherLimit > 0 && otherSpent > otherLimit ? "font-bold text-red-500" : "text-slate-500"}>
+                <span className={`shrink-0 whitespace-nowrap tabular-nums ${otherLimit > 0 && otherSpent > otherLimit ? "font-bold text-red-500" : "text-slate-500"}`}>
                   {money(otherSpent)}{otherLimit > 0 && ` / ${money(otherLimit)}`}
                 </span>
               </button>
@@ -205,12 +205,12 @@ export default function Budget({ budgets = [], monthTxs = [], categories = [], m
 
         {/* 新增分類預算 */}
         {budgetableCats.length > 0 && (
-          <div className="mt-4 flex gap-2 border-t border-slate-100 pt-4">
-            <select value={newCat} onChange={(e) => setNewCat(e.target.value)} className={`${field} flex-1`}>
+          <div className="mt-4 grid grid-cols-[1fr_auto] gap-2 border-t border-slate-100 pt-4 sm:flex">
+            <select value={newCat} onChange={(e) => setNewCat(e.target.value)} className={`${field} col-span-2 min-w-0 sm:flex-1`}>
               <option value="">選分類…</option>
               {budgetableCats.map((c) => <option key={c.id} value={c.name}>{c.emoji} {c.name}</option>)}
             </select>
-            <input type="number" value={newAmt} onChange={(e) => setNewAmt(e.target.value)} placeholder={overall ? `上限（可分配 ${money(Math.max(0, unallocated))}）` : "上限"} className={`${field} w-44`} />
+            <input type="number" value={newAmt} onChange={(e) => setNewAmt(e.target.value)} placeholder={overall ? `上限（可分配 ${money(Math.max(0, unallocated))}）` : "上限"} className={`${field} min-w-0 sm:w-44`} />
             <button onClick={addCatBudget} disabled={!newCat || !Number(newAmt)} className="rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white disabled:opacity-40">＋</button>
           </div>
         )}

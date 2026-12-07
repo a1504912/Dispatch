@@ -54,9 +54,9 @@ export default function MediaPillars() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900">🧭 自媒體・主題方向</h1>
-        <p className="text-xs text-slate-400">帳號固定經營的幾個題材（content pillar）。設好目標比例，就能看出實際發文有沒有偏離方向。</p>
+      <div className="max-md:hidden">
+        <h1 className="text-2xl font-black text-slate-900 max-md:hidden">🧭 自媒體・主題方向</h1>
+        <p className="text-xs text-slate-400 max-md:hidden">帳號固定經營的幾個題材（content pillar）。設好目標比例，就能看出實際發文有沒有偏離方向。</p>
       </div>
 
       <form onSubmit={submit} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

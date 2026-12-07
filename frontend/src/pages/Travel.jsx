@@ -92,8 +92,8 @@ function TripList() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">旅遊</h1>
-          <p className="text-sm text-slate-400">行程、景點、住宿比較、預算、行前清單，一次規劃好</p>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">旅遊</h1>
+          <p className="text-sm text-slate-400 max-md:hidden">行程、景點、住宿比較、預算、行前清單，一次規劃好</p>
         </div>
         <button onClick={() => setCreating(true)} className={btnPrimary}>＋ 新增旅程</button>
       </div>
@@ -196,7 +196,7 @@ function TripDetail({ id }) {
         <span className="mb-0.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-600">{countdownText(trip.countdown)}</span>
       </div>
 
-      <div className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto bg-slate-50/90 px-1 py-1.5 backdrop-blur">
+      <div className="no-scrollbar sticky top-0 z-20 -mx-3 flex gap-1 overflow-x-auto bg-slate-100/90 px-3 py-1.5 backdrop-blur sm:-mx-1 sm:px-1">
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => goTab(k)} className={`shrink-0 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition ${tab === k ? "bg-slate-900 text-white shadow" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
             {l}

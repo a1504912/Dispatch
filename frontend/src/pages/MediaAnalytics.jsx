@@ -55,8 +55,8 @@ export default function MediaAnalytics() {
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">📊 自媒體・數據分析</h1>
-          <p className="text-xs text-slate-400">互動＝讚＋留言＋分享＋收藏；互動率＝互動 ÷ 觸及</p>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">📊 自媒體・數據分析</h1>
+          <p className="text-xs text-slate-400 max-md:hidden">互動＝讚＋留言＋分享＋收藏；互動率＝互動 ÷ 觸及</p>
         </div>
         <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
           {RANGES.map((r) => (

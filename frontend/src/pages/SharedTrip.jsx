@@ -92,7 +92,7 @@ export default function SharedTrip() {
             「我的清單」只有你自己看得到。
           </p>
 
-          <div className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto bg-slate-50/90 px-1 py-1.5 backdrop-blur">
+          <div className="no-scrollbar sticky top-0 z-20 -mx-4 flex gap-1 overflow-x-auto bg-slate-50/90 px-4 py-1.5 backdrop-blur sm:-mx-1 sm:px-1">
             {TABS.map(([k, l]) => (
               <button key={k} onClick={() => goTab(k)} className={`shrink-0 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition ${tab === k ? "bg-slate-900 text-white shadow" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
                 {l}

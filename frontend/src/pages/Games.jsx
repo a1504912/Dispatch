@@ -72,11 +72,11 @@ export default function Games() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">免費遊戲</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">免費遊戲</h1>
+          <p className="mt-1 text-sm text-slate-500 max-md:hidden">
             各平台限免好康，每 30 分鐘自動更新。點平台可篩選。
           </p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-400 max-md:hidden">
             🏷️ 標「序號」的是領 Key（到領取頁拿序號 → 自己在 Steam 啟用）；其餘為商店直接限免。
           </p>
         </div>

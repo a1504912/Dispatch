@@ -495,10 +495,10 @@ export default function Health() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black text-slate-900">健康</h1>
-          <p className="mt-1 text-sm text-slate-500">記錄體重、飲食、喝水與運動。</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 max-md:justify-center">
+        <div className="max-md:hidden">
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">健康</h1>
+          <p className="mt-1 text-sm text-slate-500 max-md:hidden">記錄體重、飲食、喝水與運動。</p>
         </div>
         {/* 日期切換 */}
         <div className="flex items-center gap-1">

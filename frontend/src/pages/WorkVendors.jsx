@@ -1097,8 +1097,8 @@ export default function WorkVendors() {
     <div className="mx-auto max-w-[1600px] space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-slate-900">🏢 廠商紀錄</h1>
-          <p className="text-xs text-slate-400">一間公司一個案子；換工作就開新案子，舊的封存</p>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">🏢 廠商紀錄</h1>
+          <p className="text-xs text-slate-400 max-md:hidden">一間公司一個案子；換工作就開新案子，舊的封存</p>
         </div>
         {caseObj && (
           <div className="flex flex-wrap gap-2">

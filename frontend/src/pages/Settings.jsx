@@ -768,9 +768,9 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900">設定</h1>
-        <p className="mt-1 text-sm text-slate-500">管理 Dispatch 的分類與偏好設定。</p>
+      <div className="max-md:hidden">
+        <h1 className="text-2xl font-black text-slate-900 max-md:hidden">設定</h1>
+        <p className="mt-1 text-sm text-slate-500 max-md:hidden">管理 Dispatch 的分類與偏好設定。</p>
       </div>
 
       {/* 分頁 */}

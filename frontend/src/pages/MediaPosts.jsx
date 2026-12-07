@@ -558,8 +558,8 @@ export default function MediaPosts() {
     <div className="mx-auto max-w-7xl space-y-4">
       <div className={`flex flex-wrap items-center justify-between gap-3 ${selectedId ? "hidden md:flex" : ""}`}>
         <div>
-          <h1 className="text-2xl font-black text-slate-900">📣 自媒體・內容</h1>
-          <p className="text-xs text-slate-400">從點子、草稿、排程到發佈，一篇一篇管理</p>
+          <h1 className="text-2xl font-black text-slate-900 max-md:hidden">📣 自媒體・內容</h1>
+          <p className="text-xs text-slate-400 max-md:hidden">從點子、草稿、排程到發佈，一篇一篇管理</p>
         </div>
         <button onClick={newPost} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-indigo-700">
           ＋ 新貼文

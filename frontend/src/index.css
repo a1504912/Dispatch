@@ -12,6 +12,28 @@ body {
   @apply bg-slate-100 text-slate-800 antialiased;
 }
 
+/* ---------- 手機：點擊不要閃灰底；橫向捲動的分頁列不顯示捲軸 ---------- */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+@media (max-width: 767px) {
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+/* 手動加在橫向捲動列上（桌面也藏） */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* ---------- 細捲軸 ---------- */
 *::-webkit-scrollbar {
   width: 8px;

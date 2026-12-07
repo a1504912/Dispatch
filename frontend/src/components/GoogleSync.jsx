@@ -111,24 +111,24 @@ export default function GoogleSync({ onSynced }) {
           onClick={() =>
             setToast("尚未設定 Google 金鑰，請看 backend/.env 與 README 的設定步驟。")
           }
-          className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-400 shadow-sm"
+          className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 max-md:px-3 text-sm font-bold text-slate-400 shadow-sm"
           title="需要先在 backend/.env 填入 Google 金鑰"
         >
-          🔗 Google（未設定）
+          🔗 Google<span className="max-md:hidden">（未設定）</span>
         </button>
       ) : !status.connected ? (
         <button
           onClick={startGoogleLogin}
-          className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95"
+          className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 max-md:px-3 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95"
         >
-          🔗 連接 Google 日曆
+          🔗 <span className="max-md:hidden">連接 </span>Google<span className="max-md:hidden"> 日曆</span>
         </button>
       ) : (
         <>
           <button
             onClick={handleSync}
             disabled={syncing}
-            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95 disabled:opacity-50"
+            className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 py-2.5 max-md:px-3 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95 disabled:opacity-50"
             title={`已連接：${status.email}`}
           >
             <span className={syncing ? "animate-spin" : ""}>↻</span>
@@ -162,11 +162,11 @@ export default function GoogleSync({ onSynced }) {
         const allVisSelected = visible.length > 0 && visible.every((e) => picker.selected.has(e.google_event_id));
         return (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4"
           onClick={() => setPicker(null)}
         >
           <div
-            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white text-left shadow-2xl"
+            className="flex max-h-[92vh] sm:max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white text-left shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0rounded-2xl bg-white text-left shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-slate-100 px-6 py-4">

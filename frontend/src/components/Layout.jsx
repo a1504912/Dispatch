@@ -336,18 +336,46 @@ const sideLink = (active) =>
 
 // 底部分頁（手機）連結樣式：圖示在上、小字在下
 const tabLink = (active) =>
-  `flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition ${
-    active ? "text-indigo-300" : "text-slate-400 active:text-slate-200"
+  `flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold transition ${
+    active ? "text-white" : "text-slate-400 active:text-slate-200"
   }`;
+// 手機底部分頁的圖示：選中時底下墊一顆膠囊，比只變色更好認
+const tabIcon = (active) =>
+  `flex h-7 w-12 items-center justify-center rounded-full transition ${active ? "bg-indigo-500/25 text-indigo-200" : ""}`;
 
 function NavLeaf({ to, label, icon: Icon, variant }) {
   const tab = variant === "tab";
   return (
     <NavLink to={to} className={({ isActive }) => (tab ? tabLink(isActive) : sideLink(isActive))}>
-      <Icon className="h-5 w-5 shrink-0" />
-      {label}
+      {({ isActive }) =>
+        tab ? (
+          <>
+            <span className={tabIcon(isActive)}><Icon className="h-5 w-5 shrink-0" /></span>
+            <span className="max-w-full truncate">{label}</span>
+          </>
+        ) : (
+          <>
+            <Icon className="h-5 w-5 shrink-0" />
+            {label}
+          </>
+        )
+      }
     </NavLink>
   );
+}
+
+// 手機頂欄顯示目前在哪一頁（取代原本每頁自己的大標題）
+function pageTitle(path) {
+  for (const item of navItems) {
+    if (item.to && path.startsWith(item.to)) return item.label;
+    for (const c of item.children || []) {
+      if (c.items) {
+        const hit = c.items.find((x) => path.startsWith(x.to));
+        if (hit) return `${c.section}・${hit.label}`;
+      } else if (c.to && path.startsWith(c.to)) return c.label;
+    }
+  }
+  return "Dispatch";
 }
 
 // 群組裡可收合的小分類（例：工作 → 自媒體 / 客戶 / 廠商）；開合狀態記在這台瀏覽器
@@ -437,11 +465,11 @@ function NavGroup({ label, icon: Icon, children, variant }) {
     return (
       <div ref={ref} className="relative flex flex-1">
         <button type="button" onClick={() => setOpen((v) => !v)} className={tabLink(headerActive)}>
-          <Icon className="h-5 w-5 shrink-0" />
-          {label}
+          <span className={tabIcon(childActive || open)}><Icon className="h-5 w-5 shrink-0" /></span>
+          <span className="max-w-full truncate">{label}</span>
         </button>
         {open && (
-          <div className="absolute bottom-full left-1/2 z-40 mb-2 flex min-w-[10rem] -translate-x-1/2 flex-col gap-1 rounded-2xl bg-slate-800 p-1.5 shadow-2xl ring-1 ring-white/10">
+          <div className="absolute bottom-full left-1/2 z-40 mb-3 flex min-w-[11rem] -translate-x-1/2 flex-col gap-1 rounded-2xl bg-slate-800/95 p-1.5 shadow-2xl ring-1 ring-white/10 backdrop-blur">
             {children.map((c) => (c.section ? <NavSection key={c.section} {...c} /> : <NavLeaf key={c.to} {...c} variant="side" />))}
           </div>
         )}
@@ -480,6 +508,7 @@ function NavItems({ variant }) {
 
 export default function Layout() {
   const [supaAuthed, setSupaAuthed] = useState(false);
+  const location = useLocation();
 
   // Supabase 模式：沒有登入 session 就導回登入頁
   useEffect(() => {
@@ -530,15 +559,16 @@ export default function Layout() {
       </aside>
 
       {/* 手機版頂欄（只有品牌 + 登出，導覽移到底部分頁） */}
-      <header className="sticky top-0 z-30 flex items-center gap-3 bg-slate-900 px-4 py-3 md:hidden">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600">
-          <PlaneIcon className="h-4 w-4 text-white" />
+      <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2.5 bg-slate-900 px-3 pt-[env(safe-area-inset-top)] md:hidden">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600">
+          <PlaneIcon className="h-3.5 w-3.5 text-white" />
         </div>
-        <span className="font-black text-white">Dispatch</span>
+        <span className="min-w-0 truncate text-[17px] font-black tracking-wide text-white">{pageTitle(location.pathname)}</span>
         {showLogout && (
           <button
             onClick={logout}
-            className="ml-auto rounded-lg px-3 py-1.5 text-sm font-medium text-slate-400 transition active:bg-white/5 active:text-slate-200"
+            className="ml-auto shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-400 transition active:bg-white/5 active:text-slate-200"
+            title="登出"
           >
             ⏻ 登出
           </button>
@@ -547,13 +577,13 @@ export default function Layout() {
 
       <main className="flex-1 overflow-y-auto">
         <UpdateBanner />
-        <div className="w-full px-4 pt-3 pb-24 md:px-8 md:pt-4 md:pb-8">
+        <div className="w-full px-3 pt-3 pb-24 sm:px-4 md:px-8 md:pt-4 md:pb-8">
           <Outlet />
         </div>
       </main>
 
       {/* 手機版底部分頁列 */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-0.5 border-t border-white/10 bg-slate-900/95 px-1.5 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-0.5 border-t border-white/10 bg-slate-900/95 px-1 pt-1.5 pb-[max(0.35rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
         <NavItems variant="tab" />
       </nav>
 

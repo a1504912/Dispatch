@@ -57,8 +57,8 @@ function MembersModal({ open, members, onClose, onChanged }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="flex max-h-[85vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+      <div className="flex max-h-[92vh] sm:max-h-[85vh] w-full max-w-sm flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <h2 className="text-lg font-black text-slate-900">成員名單</h2>
           <button onClick={onClose} className="rounded-md px-2 text-slate-400 hover:text-slate-600">✕</button>
@@ -203,8 +203,8 @@ function SplitBillModal({ open, initial, members, expenseCats, itemsFor, onClose
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+      <div className="flex max-h-[92vh] sm:max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-2xl pb-[env(safe-area-inset-bottom)] sm:pb-0rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <h2 className="text-lg font-black text-slate-900">{initial ? "編輯分帳" : "新增分帳"}</h2>
           <button onClick={onClose} className="rounded-md px-2 text-slate-400 hover:text-slate-600">✕</button>
@@ -806,22 +806,25 @@ export default function SplitBills({ expenseCats = [] }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <span>
-            別人共欠你 <b className="text-emerald-600">{money(owedToYou)}</b>
-            {owedList.length > 0 && <span className="ml-1 text-xs text-slate-500">（{whoText(owedList)}）</span>}
-          </span>
-          <span>
-            你共欠 <b className="text-red-500">{money(youOwe)}</b>
-            {oweList.length > 0 && <span className="ml-1 text-xs text-slate-500">（欠 {whoText(oweList)}）</span>}
-          </span>
+      <div className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:space-y-0">
+        {/* 手機：兩塊小卡；桌面：一行字 */}
+        <div className="grid grid-cols-2 gap-2 text-sm sm:flex sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
+          <div className="min-w-0 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-100 sm:rounded-none sm:bg-transparent sm:p-0 sm:shadow-none sm:ring-0">
+            <span className="block text-[11px] text-slate-400 sm:inline sm:text-sm sm:text-slate-800">別人共欠你 </span>
+            <b className="text-lg text-emerald-600 sm:text-sm">{money(owedToYou)}</b>
+            {owedList.length > 0 && <span className="block truncate text-[11px] text-slate-500 sm:ml-1 sm:inline sm:text-xs">（{whoText(owedList)}）</span>}
+          </div>
+          <div className="min-w-0 rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-100 sm:rounded-none sm:bg-transparent sm:p-0 sm:shadow-none sm:ring-0">
+            <span className="block text-[11px] text-slate-400 sm:inline sm:text-sm sm:text-slate-800">你共欠 </span>
+            <b className="text-lg text-red-500 sm:text-sm">{money(youOwe)}</b>
+            {oweList.length > 0 && <span className="block truncate text-[11px] text-slate-500 sm:ml-1 sm:inline sm:text-xs">（欠 {whoText(oweList)}）</span>}
+          </div>
         </div>
         <div className="flex gap-2">
           <button onClick={() => setMembersOpen(true)} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-bold text-slate-600 shadow-sm transition hover:bg-slate-50">
             👥 成員
           </button>
-          <button onClick={() => setAddOpen(true)} className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95">
+          <button onClick={() => setAddOpen(true)} className="flex-1 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95 sm:flex-none">
             ＋ 新增分帳
           </button>
         </div>
@@ -829,7 +832,7 @@ export default function SplitBills({ expenseCats = [] }) {
 
       {/* 人：點一個人只看他的 */}
       {!loading && people.length > 0 && (
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+        <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:-mx-1 sm:px-1">
           <PersonChip active={person === "all"} onClick={() => pickPerson("all")} label="👥 全部" sub={`${people.length} 人`} />
           {people.map((who) => {
             const v = netOf(who);
@@ -886,7 +889,7 @@ export default function SplitBills({ expenseCats = [] }) {
             const shown = person === "all" ? rows.slice(0, 5) : rows;
             const sumLeft = rows.reduce((x, it) => x + (it.sign > 0 ? it.left : -it.left), 0);
             return (
-              <div key={who} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
+              <div key={who} className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-100 sm:p-4">
                 <div className="mb-2 flex items-center gap-2">
                   <button onClick={() => pickPerson(who)} className="min-w-0 flex-1 text-left">
                     <p className="font-black text-slate-800">{emojiOf(who)} {nameOf(who)}</p>
@@ -913,44 +916,54 @@ export default function SplitBills({ expenseCats = [] }) {
                       const key = `${who}:${it.id}`;
                       const canPick = canSettle && pickable.includes(it);
                       return (
-                        <div key={i} className="group/row flex items-center gap-2 px-2.5 py-2 text-sm">
+                        <div key={i} className="group/row flex gap-2.5 px-3 py-2.5 text-sm">
                           {canPick ? (
                             <input type="checkbox" checked={picks.has(key)} title="勾起來＝這次收／還這筆"
                               onChange={() => setPicks((p) => { const n = new Set(p); n.has(key) ? n.delete(key) : n.add(key); return n; })}
-                              className="h-4 w-4 shrink-0 accent-indigo-600" />
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
                           ) : (
                             <span className="w-4 shrink-0" />
                           )}
-                          <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{it.date.slice(5).replace("-", "/")}</span>
-                          <span className="min-w-0 flex-1">
-                            <span className={`block truncate ${it.status === "paid" ? "text-slate-400" : "text-slate-800"}`}>{it.title}</span>
-                            <span className="block truncate text-[11px] text-slate-400">
-                              {it.sign > 0 ? `${nameOf(who)} 要給你` : `你要給 ${nameOf(who)}`} {money(it.amount)}
-                              {it.total != null && `・整筆 ${money(it.total)}`}
-                            </span>
+                          <div className="min-w-0 flex-1">
+                            {/* 第一行：項目 ＋ 金額 */}
+                            <div className="flex items-baseline gap-2">
+                              <p className={`min-w-0 flex-1 truncate font-semibold ${it.status === "paid" ? "text-slate-400" : "text-slate-800"}`}>{it.title}</p>
+                              <b className={`shrink-0 text-[15px] tabular-nums ${it.status === "paid" ? "text-slate-300 line-through" : it.sign > 0 ? "text-emerald-600" : "text-red-500"}`}>
+                                {money(it.status === "paid" ? it.amount : it.left)}
+                              </b>
+                            </div>
+                            {/* 第二行：日期・誰給誰・狀態・動作 */}
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <span className="shrink-0 tabular-nums">{it.date.slice(5).replace("-", "/")}</span>
+                              <span className="min-w-0 truncate">
+                                {it.sign > 0 ? `${nameOf(who)} 要給你` : `你要給 ${nameOf(who)}`} {money(it.amount)}
+                                {it.total != null && it.total !== it.amount && `・整筆 ${money(it.total)}`}
+                              </span>
+                              <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                                <StatusBadge status={it.status} />
+                                {it.id != null && (
+                                  <>
+                                    <button onClick={() => setEditBill(bills.find((b) => b.id === it.id) || null)} className="rounded-md px-1.5 py-0.5 text-xs text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-600 md:opacity-0 md:group-hover/row:opacity-100" title="編輯這筆分帳">✏️</button>
+                                    <button onClick={() => removeItem(it)} className="rounded-md px-1.5 py-0.5 text-xs text-slate-400 transition hover:bg-rose-50 hover:text-rose-500 md:opacity-0 md:group-hover/row:opacity-100" title="刪除這筆分帳">🗑</button>
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                            {/* 被抵掉的算式：一行一筆，手機上才不會擠成直條 */}
                             {it.used?.some((u) => u.amt >= 0.5) && it.status !== "unpaid" && (
-                              <span className={`block text-[11px] ${it.status === "partial" ? "text-amber-700" : "text-slate-400"}`} title="這筆被哪些錢抵掉">
-                                {money(it.amount)}
+                              <div className={`mt-1.5 rounded-lg px-2.5 py-1.5 text-[11px] leading-5 ${it.status === "partial" ? "bg-amber-50 text-amber-800" : "bg-slate-50 text-slate-500"}`} title="這筆被哪些錢抵掉">
+                                <div className="flex justify-between gap-2"><span>原本</span><span className="tabular-nums">{money(it.amount)}</span></div>
                                 {/* 不到 1 元的零頭（以前收款除不盡剩的幾毛）不列，免得出現「− $0」 */}
                                 {it.used.filter((u) => u.amt >= 0.5).map((u, k) => (
-                                  <span key={k}> − {money(u.amt)}<span className="opacity-70">（{u.label}）</span></span>
+                                  <div key={k} className="flex justify-between gap-2">
+                                    <span className="min-w-0 truncate opacity-80">− {u.label}</span>
+                                    <span className="shrink-0 tabular-nums">−{money(u.amt)}</span>
+                                  </div>
                                 ))}
-                                {" "}＝ {money(it.left)}
-                              </span>
+                                <div className="mt-0.5 flex justify-between gap-2 border-t border-current/10 pt-0.5 font-bold"><span>{it.status === "paid" ? "已抵完" : "還剩"}</span><span className="tabular-nums">{money(it.left)}</span></div>
+                              </div>
                             )}
-                          </span>
-                          <StatusBadge status={it.status} />
-                          <b className={`w-16 shrink-0 text-right tabular-nums ${it.status === "paid" ? "text-slate-300 line-through" : it.sign > 0 ? "text-emerald-700" : "text-red-500"}`}>
-                            {money(it.status === "paid" ? it.amount : it.left)}
-                          </b>
-                          {it.id != null && (
-                            <button onClick={() => setEditBill(bills.find((b) => b.id === it.id) || null)} className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-indigo-50 hover:text-indigo-600 sm:opacity-0 sm:group-hover/row:opacity-100" title="編輯這筆分帳">✏️</button>
-                          )}
-                          {it.id != null ? (
-                            <button onClick={() => removeItem(it)} className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-300 transition hover:bg-rose-50 hover:text-rose-500 sm:opacity-0 sm:group-hover/row:opacity-100" title="刪除這筆分帳">🗑</button>
-                          ) : (
-                            <span className="w-7 shrink-0" />
-                          )}
+                          </div>
                         </div>
                       );
                     })}
