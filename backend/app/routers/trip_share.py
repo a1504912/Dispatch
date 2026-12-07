@@ -119,7 +119,7 @@ def _view(session: Session, sh: TripShare) -> dict:
     d = T._detail(session, trip)
     checks = sorted(T._checks_of(session, trip.id, sh.id), key=lambda c: (c.sort, c.id))
     d["checks"] = [{"id": c.id, "title": c.title, "section": c.section, "done": c.done, "sort": c.sort} for c in checks]
-    d.update({"txs": [], "budget": None, "budget_split": {}, "event_id": None, "event_exists": False,
+    d.update({"txs": [], "wallets": [], "budget": None, "budget_split": {}, "event_id": None, "event_exists": False,
               "notebook_id": None, "notebook_exists": False})
     s = d.get("summary") or {}
     for k in ("spent", "paid_total", "advanced", "per_person"):

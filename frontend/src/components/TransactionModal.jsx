@@ -15,6 +15,22 @@ import CalcButtons from "./CalcButtons.jsx";
 const r2 = (n) => Math.round(n * 100) / 100;
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 
+// 外幣錢包裡還有多少外幣（看交易的 fx_amount）；台幣餘額÷這個＝手上外幣的平均成本匯率
+function fxBalanceOf(acc, txs) {
+  let fx = 0;
+  for (const t of txs) {
+    const f = Number(t.fx_amount) || 0;
+    if (!f) continue;
+    if (t.kind === "transfer") {
+      if (t.to_account_id === acc.id) fx += f;
+      if (t.account_id === acc.id) fx -= f;
+    } else if (t.account_id === acc.id) {
+      fx += t.kind === "expense" ? -f : f;
+    }
+  }
+  return fx;
+}
+
 // 單一帳戶餘額（跟資產頁同一套算法）
 function balanceOf(acc, txs) {
   let bal = Number(acc.initial) || 0;
@@ -64,7 +80,7 @@ function computeShares(method, parts, total, inputs) {
   return out;
 }
 
-export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories, onDelete }) {
+export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories, onDelete, fxHint }) {
   const isEdit = Boolean(initial?.id);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -87,7 +103,10 @@ export default function TransactionModal({ open, initial, categories = [], txs =
     if (!open) return;
     setForm({
       kind: initial?.kind ?? "expense",
-      amount: initial?.amount != null ? String(Math.abs(initial.amount)) : "",
+      // 用外幣付的：輸入框顯示外幣金額
+      amount: initial?.fx_amount ? String(Math.abs(initial.fx_amount)) : initial?.amount != null ? String(Math.abs(initial.amount)) : "",
+      // 外幣匯率：編輯舊的照當時的；新的空白＝照錢包平均匯率
+      fx_rate: initial?.fx_amount && initial?.amount ? String(Math.round((Math.abs(initial.amount) / Math.abs(initial.fx_amount)) * 10000) / 10000) : "",
       // 退款／沖銷：金額存負數（支出負數＝錢退回帳戶、從支出扣掉）
       refund: initial?.kind !== "transfer" && Number(initial?.amount) < 0,
       category: initial?.category ?? "",
@@ -169,8 +188,17 @@ export default function TransactionModal({ open, initial, categories = [], txs =
   const selectedCat = cats.find((c) => c.name === form.category);
   const subCats = selectedCat ? categories.filter((c) => c.parent_id === selectedCat.id) : [];
 
+  // 外幣帳戶（例：MOP 現金）付的：輸入的是外幣，照錢包平均匯率換成台幣
+  const accOfForm = accounts.find((a) => a.id === form.account_id);
+  const fxCur = !isTransfer && accOfForm?.currency ? accOfForm.currency : "";
+  const txsForFx = isEdit ? txs.filter((t) => t.id !== initial.id) : txs;
+  const walletFx = fxCur ? fxBalanceOf(accOfForm, txsForFx) : 0;
+  const walletTwd = fxCur ? balanceOf(accOfForm, txsForFx) : 0;
+  const walletRate = fxCur && walletFx > 0.0001 && walletTwd > 0 ? walletTwd / walletFx : fxHint?.currency === fxCur ? Number(fxHint.rate) || 0 : 0;
+  const fxRate = fxCur ? Number(form.fx_rate) || walletRate : 0;
+  const fxNum = fxCur ? Math.abs(evalExpr(form.amount)) : 0;
   // 金額一律取正：方向由「支出／收入」決定，打了負號也當一般支出；退款要另外打開「退款」開關
-  const amountNum = Math.abs(evalExpr(form.amount));
+  const amountNum = fxCur ? Math.round(fxNum * fxRate) : Math.abs(evalExpr(form.amount));
   const typedMinus = /^\s*-/.test(form.amount || "");
   const refund = !isTransfer && form.refund;
   const signedAmount = refund ? -amountNum : amountNum;
@@ -205,7 +233,7 @@ export default function TransactionModal({ open, initial, categories = [], txs =
     "rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100";
 
   const transferBad = isTransfer && (!form.account_id || !form.to_account_id || form.account_id === form.to_account_id);
-  const amountOk = amountNum > 0 && Number.isFinite(amountNum);
+  const amountOk = amountNum > 0 && Number.isFinite(amountNum) && (!fxCur || fxRate > 0);
   const canSave = amountOk && !exactBad && !transferBad && !saving && (!splitOn || !refund);
 
   // 帳戶：主分類（類型）→ 子帳戶
@@ -296,6 +324,8 @@ export default function TransactionModal({ open, initial, categories = [], txs =
       const payload = {
         kind: form.kind,
         amount: isTransfer ? amountNum : signedAmount,
+        fx_amount: fxCur ? (refund ? -fxNum : fxNum) : null,
+        fx_currency: fxCur,
         category: isTransfer ? "" : form.category || "其他",
         subcategory: isTransfer ? "" : form.subcategory || "",
         note: form.note.trim(),
@@ -384,15 +414,30 @@ export default function TransactionModal({ open, initial, categories = [], txs =
           {/* 金額（可打算式，例：120+80）+ 日期 */}
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">$</span>
-              <input type="text" inputMode="decimal" placeholder="金額（可算式）" value={form.amount}
-                onChange={(e) => setForm({ ...form, amount: e.target.value })} className={`${field} w-full pl-7 text-lg font-bold`} autoFocus />
-              {showCalc && (
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-600">＝ {money(amountNum)}</span>
+              <span className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 ${fxCur ? "text-xs font-bold text-teal-600" : "text-slate-400"}`}>{fxCur || "$"}</span>
+              <input type="text" inputMode="decimal" placeholder={fxCur ? `${fxCur} 金額` : "金額（可算式）"} value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })} className={`${field} w-full ${fxCur ? "pl-12 ring-1 ring-teal-200" : "pl-7"} text-lg font-bold`} autoFocus />
+              {(showCalc || fxCur) && amountNum > 0 && (
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-emerald-600">{fxCur ? "≈" : "＝"} {money(amountNum)}</span>
               )}
             </div>
             <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={`${field} w-36`} />
           </div>
+          {/* 外幣：換算說明＋可以改匯率 */}
+          {fxCur && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-800 ring-1 ring-teal-100">
+              <span>💱 用 <b>{accOfForm.name}</b> 付：</span>
+              <span className="flex items-center gap-1">
+                1 {fxCur} =
+                <input type="number" inputMode="decimal" step="0.0001" value={form.fx_rate} placeholder={walletRate ? String(Math.round(walletRate * 10000) / 10000) : "匯率"}
+                  onChange={(e) => setForm({ ...form, fx_rate: e.target.value })} className="w-20 rounded-md border border-teal-200 bg-white px-1.5 py-0.5 text-right" />
+                台幣
+              </span>
+              <span className="text-teal-600/80">
+                {walletRate && !form.fx_rate ? `（錢包平均匯率，還剩 ${fxCur} ${Math.round(walletFx).toLocaleString()}）` : !walletRate && !form.fx_rate ? "（錢包還沒換匯，請填匯率）" : ""}
+              </span>
+            </div>
+          )}
           {/* 計算機按鈕 */}
           <CalcButtons value={form.amount} onChange={(v) => setForm((f) => ({ ...f, amount: v }))} />
           {!isTransfer && (

@@ -153,6 +153,8 @@ class Account(SQLModel, table=True):
     # 信用卡帳單：結帳日（0＝月底）、繳款日（0＝沒設定，只顯示月份）
     card_close_day: int = 0
     card_due_day: int = 0
+    # 外幣帳戶（外幣現金錢包）：幣別代碼（MOP、JPY…）；空＝台幣。餘額照樣用台幣算，外幣數量看交易的 fx_amount
+    currency: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -200,6 +202,9 @@ class Transaction(SQLModel, table=True):
     event_id: Optional[int] = Field(default=None, foreign_key="event.id")  # 連結的行程
     split_bill_id: Optional[int] = Field(default=None, foreign_key="splitbill.id")  # 記帳時建立的分帳
     installments: int = 1  # 信用卡分期期數（amount 是總額；1＝一次付清）
+    # 用外幣付的：外幣金額（正數）＋幣別；amount 仍是換算後的台幣。換匯（轉入外幣錢包）也記在這裡＝換到多少外幣
+    fx_amount: Optional[float] = None
+    fx_currency: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

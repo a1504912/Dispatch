@@ -671,6 +671,7 @@ export default function Ledger() {
                             )}
                             {refund && <span className="ml-1.5 rounded bg-emerald-50 px-1 py-0.5 align-middle text-[10px] font-bold text-emerald-600">退款</span>}
                             {t.kind === "income" && t.amount < 0 && <span className="ml-1.5 rounded bg-rose-50 px-1 py-0.5 align-middle text-[10px] font-bold text-rose-500">沖銷</span>}
+                            {Number(t.fx_amount) ? <span className="ml-1.5 rounded bg-teal-50 px-1 py-0.5 align-middle text-[10px] font-bold text-teal-700" title="用外幣付的">{t.kind === "transfer" ? "換 " : ""}{t.fx_currency} {Math.abs(t.fx_amount).toLocaleString()}</span> : null}
                             {t.installments > 1 && <span className="ml-1.5 rounded bg-indigo-50 px-1 py-0.5 align-middle text-[10px] font-bold text-indigo-600" title="信用卡分期">分 {t.installments} 期</span>}
                             {t.split_bill_id && (t.kind === "expense" && t.account_id == null
                               ? <span className="ml-1.5 rounded bg-amber-50 px-1 py-0.5 align-middle text-[10px] font-bold text-amber-700" title="朋友先付，我的那一份（不扣帳戶）">朋友代墊</span>

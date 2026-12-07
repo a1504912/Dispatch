@@ -26,6 +26,7 @@ from sqlmodel import Session, select
 
 from app.database import get_session
 from app.models import (
+    Account,
     Category,
     SplitBill,
     Event,
@@ -353,7 +354,7 @@ def _tx_out(t: Transaction) -> dict:
     return {"id": t.id, "kind": t.kind, "amount": t.amount, "category": t.category, "subcategory": t.subcategory,
             "note": t.note, "date": _iso(t.date), "account": t.account, "account_id": t.account_id,
             "event_id": t.event_id, "installments": t.installments, "to_account_id": t.to_account_id,
-            "split_bill_id": t.split_bill_id}
+            "split_bill_id": t.split_bill_id, "fx_amount": t.fx_amount, "fx_currency": t.fx_currency}
 
 
 def my_costs(session: Session, txs: list[Transaction]) -> dict[int, float]:
@@ -499,10 +500,138 @@ def _detail(session: Session, trip: Trip) -> dict:
         "files": [_file_out(f) for f in files if f.owner == "trip"],
         "txs": [{**_tx_out(t), "my_share": mine.get(t.id)} for t in txs],
         "summary": _summary(trip, items, stays, txs, checks, mine),
+        "wallets": trip_wallets(session, trip, txs),
         "event_exists": bool(trip.event_id and session.get(Event, trip.event_id)),
         "notebook_exists": bool(trip.notebook_id and session.get(Notebook, trip.notebook_id)),
     })
     return out
+
+
+# ---------- 外幣錢包（換匯、用外幣記帳） ----------
+
+
+def wallet_balance(session: Session, acc: Account) -> dict:
+    """外幣錢包目前有多少：外幣數量看交易的 fx_amount，台幣成本照一般帳戶餘額算；
+    兩個相除就是「手上這些外幣平均多少錢換來的」（移動平均），用外幣記帳時就照這個匯率換算台幣。"""
+    from sqlalchemy import or_
+
+    twd = float(acc.initial or 0)
+    fx = 0.0
+    rows = session.exec(select(Transaction).where(or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))).all()
+    for t in rows:
+        a = float(t.amount or 0)
+        f = float(t.fx_amount or 0)
+        if t.kind == "transfer":
+            if t.to_account_id == acc.id:
+                twd += a
+                fx += f
+            if t.account_id == acc.id:
+                twd -= a
+                fx -= f
+        elif t.account_id != acc.id:
+            continue
+        elif t.kind == "expense":  # 退款是負數，會自動加回來
+            twd -= a
+            fx -= f
+        elif t.kind in ("income", "adjust"):
+            twd += a
+            fx += f
+    rate = round(twd / fx, 4) if fx > 0.0001 and twd > 0 else None
+    return {"twd": round(twd, 2), "fx": round(fx, 2), "rate": rate}
+
+
+def _wallets_for(session: Session, currency: str) -> list[Account]:
+    if not currency or currency == "TWD":
+        return []
+    return session.exec(select(Account).where(Account.currency == currency).order_by(Account.id)).all()
+
+
+def trip_wallets(session: Session, trip: Trip, txs: list[Transaction] | None = None) -> list[dict]:
+    """這趟幣別的外幣錢包：餘額、平均匯率、換匯紀錄、這趟用外幣花了多少。"""
+    out = []
+    for acc in _wallets_for(session, trip.currency):
+        bal = wallet_balance(session, acc)
+        ex = session.exec(
+            select(Transaction).where(Transaction.kind == "transfer", Transaction.fx_currency == trip.currency)
+            .where((Transaction.to_account_id == acc.id) | (Transaction.account_id == acc.id))
+            .order_by(Transaction.date.desc(), Transaction.id.desc())
+        ).all()
+        spent_here = [t for t in (txs or []) if t.account_id == acc.id and t.kind == "expense"]
+        out.append({
+            "id": acc.id, "name": acc.name, "emoji": acc.emoji, "currency": acc.currency, **bal,
+            "exchanges": [{
+                "id": t.id, "date": _iso(t.date), "twd": t.amount, "fx": t.fx_amount, "note": t.note,
+                "direction": "in" if t.to_account_id == acc.id else "out",
+                "other_account_id": t.account_id if t.to_account_id == acc.id else t.to_account_id,
+                "rate": round(float(t.amount) / float(t.fx_amount), 4) if t.fx_amount else None,
+            } for t in ex],
+            "trip_spent_fx": round(sum(float(t.fx_amount or 0) for t in spent_here), 2),
+            "trip_spent_twd": round(sum(float(t.amount or 0) for t in spent_here), 2),
+        })
+    return out
+
+
+def _ensure_wallet(session: Session, currency: str) -> Account:
+    have = _wallets_for(session, currency)
+    if have:
+        return have[0]
+    parent = session.exec(select(Account).where(Account.parent_id == None, Account.name.contains("外幣"))).first()  # noqa: E711
+    if not parent:
+        parent = Account(name="外幣", emoji="💱", sort=99)
+        session.add(parent)
+        session.flush()
+    acc = Account(name=f"{currency} 現金", emoji="💴", parent_id=parent.id, currency=currency)
+    session.add(acc)
+    session.flush()
+    return acc
+
+
+class ExchangeIn(BaseModel):
+    date: str = ""
+    twd: float  # 付出（換回時是拿回）的台幣
+    amount: float  # 換到（換回時是交出）的外幣
+    account_id: Optional[int] = None  # 台幣那邊的帳戶（從哪裡付／換回存到哪）
+    wallet_id: Optional[int] = None
+    direction: str = "in"  # in 換外幣 / out 剩的換回台幣
+    note: str = ""
+
+
+@router.post("/trips/{trip_id}/exchange")
+def exchange(trip_id: int, d: ExchangeIn, session: Session = Depends(get_session)):
+    """換匯：台幣帳戶 → 外幣錢包（轉帳，不算花費）。換回台幣時，跟當初成本的差額記一筆「匯差」。"""
+    trip = _get_trip(session, trip_id)
+    cur = (trip.currency or "TWD").upper()
+    if cur == "TWD":
+        raise HTTPException(400, "這趟的幣別是台幣，先在「編輯旅程」設定當地幣別")
+    if d.twd <= 0 or d.amount <= 0:
+        raise HTTPException(400, "台幣和外幣金額都要大於 0")
+    acc = session.get(Account, d.account_id) if d.account_id else None
+    if not acc or acc.currency:
+        raise HTTPException(400, "請選台幣帳戶（從哪裡付）")
+    wallet = session.get(Account, d.wallet_id) if d.wallet_id else _ensure_wallet(session, cur)
+    if not wallet or wallet.currency != cur:
+        raise HTTPException(400, "外幣錢包不對")
+    day = _d(d.date) or today_local()
+    if d.direction == "out":
+        bal = wallet_balance(session, wallet)
+        if d.amount > bal["fx"] + 0.01:
+            raise HTTPException(400, f"錢包只剩 {cur} {bal['fx']:,.0f}")
+        cost = round(d.amount * (bal["rate"] or (d.twd / d.amount)), 2)
+        session.add(Transaction(kind="transfer", amount=round(d.twd, 2), account_id=wallet.id, account=wallet.name,
+                                to_account_id=acc.id, fx_amount=d.amount, fx_currency=cur, date=day,
+                                note=d.note or f"{cur} 換回台幣", event_id=trip.event_id))
+        diff = round(cost - d.twd, 2)
+        if abs(diff) >= 1:
+            # 成本 > 換回的台幣＝匯差損失（支出）；反之賺到（收入）。這筆不動外幣數量
+            session.add(Transaction(kind="expense" if diff > 0 else "income", amount=abs(diff), category="匯差",
+                                    account_id=wallet.id, account=wallet.name, fx_amount=0, fx_currency=cur,
+                                    date=day, note=f"{cur} 換回台幣的匯差", event_id=None))
+    else:
+        session.add(Transaction(kind="transfer", amount=round(d.twd, 2), account_id=acc.id, account=acc.name,
+                                to_account_id=wallet.id, fx_amount=d.amount, fx_currency=cur, date=day,
+                                note=d.note or f"換匯 {cur} {d.amount:,.0f}", event_id=trip.event_id))
+    session.commit()
+    return _detail(session, trip)
 
 
 # ---------- 旅程 ----------

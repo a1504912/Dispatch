@@ -78,6 +78,8 @@ class TransactionCreate(SQLModel):
     event_id: Optional[int] = None
     split_bill_id: Optional[int] = None
     installments: int = Field(default=1, ge=1, le=120)
+    fx_amount: Optional[float] = None
+    fx_currency: str = ""
 
 
 class AccountCreate(SQLModel):
@@ -89,6 +91,7 @@ class AccountCreate(SQLModel):
     exclude_from_total: bool = False
     card_close_day: int = Field(default=0, ge=0, le=31)
     card_due_day: int = Field(default=0, ge=0, le=31)
+    currency: str = ""
 
 
 class BudgetCreate(SQLModel):

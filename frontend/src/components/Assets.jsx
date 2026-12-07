@@ -116,8 +116,23 @@ export default function Assets() {
       .then((p) => setInvest(p.settings?.account_id && p.summary?.cost ? { id: p.settings.account_id, ...p.summary } : null))
       .catch(() => setInvest(null));
   }
+  // 外幣錢包：另外顯示手上還有多少外幣
+  const fxLeft = (a) => {
+    let fx = 0;
+    for (const t of txs) {
+      const f = Number(t.fx_amount) || 0;
+      if (!f) continue;
+      if (t.kind === "transfer") {
+        if (t.to_account_id === a.id) fx += f;
+        if (t.account_id === a.id) fx -= f;
+      } else if (t.account_id === a.id) fx += t.kind === "expense" ? -f : f;
+    }
+    return fx;
+  };
   const mvNote = (a) =>
-    invest && a.id === invest.id ? (
+    a.currency ? (
+      <p className="text-[11px] font-semibold text-teal-600">{a.currency} {Math.round(fxLeft(a)).toLocaleString()}</p>
+    ) : invest && a.id === invest.id ? (
       <p className="text-[11px] font-semibold text-slate-400">
         市值 {money(invest.market_value)}{" "}
         <span className={invest.unrealized > 0 ? "text-rose-500" : invest.unrealized < 0 ? "text-emerald-600" : ""}>
@@ -217,6 +232,9 @@ export default function Assets() {
                   <div className="shrink-0 text-right">
                     <p className={`text-lg font-black ${top.exclude_from_total ? "text-slate-300" : groupBal >= 0 ? "text-slate-800" : "text-red-500"}`}>{money(groupBal)}</p>
                     {!isGroup && mvNote(top)}
+                    {isGroup && kids.some((k) => k.currency) && (
+                      <p className="text-[11px] font-semibold text-teal-600">{kids.filter((k) => k.currency).map((k) => `${k.currency} ${Math.round(fxLeft(k)).toLocaleString()}`).join("・")}</p>
+                    )}
                     <div className="flex items-center justify-end gap-2">
                       <button
                         onClick={() => saveField(top, { exclude_from_total: !top.exclude_from_total })}

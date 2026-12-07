@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { listLedgerCategories } from "../../api/ledgerCategories";
 import { linkCandidates, linkTxs, updateTrip } from "../../api/travel";
 import TxHost from "./TxHost.jsx";
+import Wallet from "./Wallet.jsx";
 import { KINDS, Modal, btnGhost, btnPrimary, btnSoft, card, errMsg, md, money, tripBody } from "./ui";
 
 const costOf = (t) => (t.kind === "expense" ? t.amount : t.kind === "income" ? -t.amount : 0);
@@ -80,6 +81,8 @@ export default function TripBudget({ trip, onChange, reload }) {
     }
   }
   const emojiOf = (name) => cats.find((c) => c.name === name)?.emoji || "📦";
+  // 換匯（轉進外幣錢包）不是花費，在錢包卡片看就好
+  const txRows = trip.txs.filter((t) => t.kind !== "transfer");
   const catRows = [...new Set([...Object.keys(split), ...Object.keys(s.spent_by_cat)])];
   const total = s.spent + s.planned;
   // 有替分類設預算 → 總預算就是各分類加總（打字時即時跟著變）；沒設才用手填的總額
@@ -201,6 +204,14 @@ export default function TripBudget({ trip, onChange, reload }) {
         </div>
       </div>
 
+      {/* 外幣錢包（當地幣別不是台幣才有） */}
+      <Wallet
+        trip={trip}
+        onChange={onChange}
+        reload={reload}
+        onSpend={(w) => setTx({ initial: { kind: "expense", date: defaultDate, event_id: trip.event_id, account_id: w.id, account: w.name }, fxHint: { currency: w.currency, rate: w.rate || trip.fx_rate } })}
+      />
+
       {/* 記帳明細 */}
       <div className={card}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -211,13 +222,13 @@ export default function TripBudget({ trip, onChange, reload }) {
         </div>
         {!trip.event_id && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">設定旅程日期後會在行事曆建行程，記帳才能連到這趟。</p>}
         {s.advanced > 0 && <p className="mb-2 rounded-lg bg-sky-50 px-3 py-1.5 text-[11px] text-sky-700">有分帳的記帳只算你自己負擔的那一份（別人的部分是代墊，到「記帳 → 分帳」收款）。</p>}
-        {trip.txs.length === 0 ? (
+        {txRows.length === 0 ? (
           <p className="py-4 text-center text-xs leading-relaxed text-slate-400">
             還沒有記帳。在記帳頁「所屬行程」選這趟就會出現；旅遊期間記帳會自動帶入。
           </p>
         ) : (
           <div className="divide-y divide-slate-50">
-            {[...trip.txs].reverse().map((t) => (
+            {[...txRows].reverse().map((t) => (
               <div key={t.id} className="group flex items-center gap-2 py-2 text-sm">
                 <span className="w-11 shrink-0 text-xs tabular-nums text-slate-400">{md(t.date)}</span>
                 <span className={`shrink-0 rounded px-1 text-[10px] font-semibold ${trip.start_date && t.date < trip.start_date ? "bg-sky-100 text-sky-700" : trip.end_date && t.date > trip.end_date ? "bg-slate-100 text-slate-500" : "bg-emerald-100 text-emerald-700"}`}>
@@ -226,6 +237,7 @@ export default function TripBudget({ trip, onChange, reload }) {
                 <button onClick={() => setTx({ initial: t })} className="min-w-0 flex-1 truncate text-left text-slate-700 hover:text-indigo-600">
                   {emojiOf(t.category)} {t.category}{t.subcategory && `・${t.subcategory}`}
                   {t.note && <span className="text-slate-400">｜{t.note}</span>}
+                  {Number(t.fx_amount) ? <span className="ml-1 rounded bg-teal-50 px-1 text-[10px] font-bold text-teal-700">{t.fx_currency} {Math.abs(t.fx_amount).toLocaleString()}</span> : null}
                 </button>
                 {t.my_share != null && Math.abs(t.my_share - costOf(t)) >= 1 ? (
                   <span className="shrink-0 text-right leading-tight" title="有分帳：預算只算你負擔的部分">
@@ -242,7 +254,7 @@ export default function TripBudget({ trip, onChange, reload }) {
         )}
       </div>
 
-      {tx && <TxHost initial={tx.initial} onClose={() => setTx(null)} onSaved={() => { setTx(null); reload(); }} />}
+      {tx && <TxHost initial={tx.initial} fxHint={tx.fxHint || (trip.currency !== "TWD" ? { currency: trip.currency, rate: trip.wallets?.[0]?.rate || trip.fx_rate } : null)} onClose={() => setTx(null)} onSaved={() => { setTx(null); reload(); }} />}
       {linking && <LinkModal trip={trip} onClose={() => setLinking(false)} onDone={(t) => { onChange(t); setLinking(false); }} />}
     </div>
   );

@@ -52,7 +52,7 @@ function Weather({ trip }) {
 function Fx({ trip }) {
   const [local, setLocal] = useState("100");
   const guest = useGuest();
-  if (trip.currency === "TWD" || !trip.fx_rate) return null;
+  if (trip.currency === "TWD" || (!trip.fx_rate && !trip.wallets?.[0])) return null;
   const v = Number(local) || 0;
   return (
     <div className={card}>
@@ -63,9 +63,14 @@ function Fx({ trip }) {
           <input type="number" value={local} onChange={(e) => setLocal(e.target.value)} className={`${field} pl-12 text-right font-bold`} />
         </div>
         <span className="text-slate-400">=</span>
-        <p className="flex-1 text-right text-lg font-black text-slate-800">{money(v * trip.fx_rate)}</p>
+        <p className="flex-1 text-right text-lg font-black text-slate-800">{money(v * (trip.fx_rate || trip.wallets?.[0]?.rate || 0))}</p>
       </div>
       <p className="mt-1 text-[11px] text-slate-400">1 {trip.currency} = {trip.fx_rate} 台幣{!guest && "（編輯旅程可以更新匯率）"}</p>
+      {trip.wallets?.[0] && (
+        <p className="mt-2 rounded-lg bg-teal-50 px-2.5 py-1.5 text-xs text-teal-800">
+          💴 錢包還有 <b>{trip.currency} {Math.round(trip.wallets[0].fx).toLocaleString()}</b>（≈ {money(trip.wallets[0].twd)}，平均 1 {trip.currency} = {trip.wallets[0].rate ?? "—"}）
+        </p>
+      )}
     </div>
   );
 }
