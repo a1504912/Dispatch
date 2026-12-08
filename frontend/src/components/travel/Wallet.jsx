@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listAccounts } from "../../api/accounts";
 import { deleteTransaction } from "../../api/ledger";
-import { exchangeFx } from "../../api/travel";
+import { exchangeFx, setWalletOpening } from "../../api/travel";
 import { Modal, btnPrimary, btnSoft, card, errMsg, field, md, money } from "./ui";
 
 const num = (v) => {
@@ -113,6 +113,68 @@ function ExchangeModal({ trip, wallet, dir, onClose, onDone }) {
   );
 }
 
+/** 起點：原本手上就有的外幣（上次旅行剩的、別人給的…） */
+function OpeningModal({ trip, wallet, onClose, onDone }) {
+  const cur = trip.currency;
+  const [fx, setFx] = useState(wallet?.initial_fx ? String(wallet.initial_fx) : "");
+  const [twd, setTwd] = useState(wallet?.initial_fx ? String(wallet.initial_twd || "") : "");
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const fxN = num(fx);
+  const twdN = twd === "" ? null : num(twd);
+  const est = trip.fx_rate && fxN ? Math.round(fxN * trip.fx_rate) : null;
+  const rate = fxN > 0 && (twdN ?? est) > 0 ? (twdN ?? est) / fxN : null;
+  async function save() {
+    if (fx === "" || fxN < 0) return setErr(`填你手上原本有多少 ${cur}（沒有就填 0）`);
+    if (fxN > 0 && twdN == null && !est) return setErr("填這些大概值多少台幣");
+    setSaving(true);
+    try {
+      onDone(await setWalletOpening(trip.id, { fx: fxN, twd: twdN, wallet_id: wallet?.id || null }));
+    } catch (e) {
+      setErr(errMsg(e));
+      setSaving(false);
+    }
+  }
+  return (
+    <Modal
+      title={`👛 原本就有的 ${cur}`}
+      onClose={onClose}
+      footer={
+        <>
+          <div className="flex-1" />
+          <button onClick={onClose} className={btnSoft}>取消</button>
+          <button onClick={save} disabled={saving} className={btnPrimary}>{saving ? "儲存中…" : "儲存"}</button>
+        </>
+      }
+    >
+      <p className="rounded-lg bg-teal-50/70 px-3 py-2 text-xs leading-relaxed text-teal-900">
+        手上本來就有 {cur}（上次旅行剩的、朋友給的…），填在這裡當錢包的起點。之後換匯會加上去，用 {cur} 記帳會從這裡扣。
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="mb-1 block text-xs font-bold text-slate-500">原本有多少 {cur}</span>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-teal-600">{cur}</span>
+            <input type="number" inputMode="decimal" value={fx} onChange={(e) => setFx(e.target.value)} placeholder="例：500" className={`${field} pl-12 text-lg font-bold`} autoFocus />
+          </div>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-bold text-slate-500">當初大概花多少台幣</span>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+            <input type="number" inputMode="decimal" value={twd} onChange={(e) => setTwd(e.target.value)} placeholder={est ? String(est) : "例：2000"} className={`${field} pl-7 text-lg font-bold`} />
+          </div>
+        </label>
+      </div>
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        {rate ? <>起點匯率：1 {cur} = <b>{Math.round(rate * 10000) / 10000}</b> 台幣{twdN == null && est ? <span className="text-slate-400">（台幣沒填，照旅程設定的匯率 {trip.fx_rate} 估）</span> : null}</> : "台幣不確定可以空著，會照旅程設定的匯率估。"}
+      </p>
+      <p className="text-[11px] leading-relaxed text-slate-400">這些外幣的台幣價值會算進總資產（本來就是你的錢），用它付錢時照平均匯率算成台幣支出。之後要改，再按一次「原本就有」或到 記帳 → 資產 調整。</p>
+      {err && <p className="text-sm text-rose-500">{err}</p>}
+    </Modal>
+  );
+}
+
 /** 外幣錢包：換了多少、還剩多少、平均匯率；用外幣記帳 */
 export default function Wallet({ trip, onChange, onSpend, reload }) {
   const [modal, setModal] = useState(null); // in / out
@@ -120,7 +182,7 @@ export default function Wallet({ trip, onChange, onSpend, reload }) {
   if (!cur || cur === "TWD") return null;
   const w = trip.wallets?.[0] || null;
   const exIn = w ? w.exchanges.filter((e) => e.direction === "in") : [];
-  const totalIn = exIn.reduce((a, e) => a + (e.fx || 0), 0);
+  const totalIn = exIn.reduce((a, e) => a + (e.fx || 0), 0) + (w?.initial_fx || 0);
   const leftPct = w && totalIn > 0 ? Math.max(0, Math.min(100, (w.fx / totalIn) * 100)) : 0;
 
   async function removeEx(e) {
@@ -138,6 +200,7 @@ export default function Wallet({ trip, onChange, onSpend, reload }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-black text-slate-700">💴 {cur} 外幣錢包</p>
         <div className="flex-1" />
+        <button onClick={() => setModal("open")} className={`${btnSoft} px-3 py-1.5 text-xs`} title="原本手上就有的外幣">👛 原本就有</button>
         <button onClick={() => setModal("in")} className={`${btnSoft} px-3 py-1.5 text-xs`}>💱 換匯</button>
         {w && w.fx > 0.5 && <button onClick={() => setModal("out")} className={`${btnSoft} px-3 py-1.5 text-xs`}>↩ 換回台幣</button>}
       </div>
@@ -145,8 +208,9 @@ export default function Wallet({ trip, onChange, onSpend, reload }) {
       {!w ? (
         <div className="rounded-xl bg-teal-50/70 px-3 py-3 text-xs leading-relaxed text-teal-900">
           先記你換了多少 {cur}（例：台幣 $5,000 換到 {cur} 1,200）。之後在旅途中用 {cur} 記帳，會照你實際換到的匯率算成台幣，也看得到身上還剩多少 {cur}。
-          <div className="mt-2">
+          <div className="mt-2 flex flex-wrap gap-2">
             <button onClick={() => setModal("in")} className={`${btnPrimary} px-3 py-1.5 text-xs`}>＋ 記第一筆換匯</button>
+            <button onClick={() => setModal("open")} className={`${btnSoft} px-3 py-1.5 text-xs`}>👛 我手上本來就有 {cur}</button>
           </div>
         </div>
       ) : (
@@ -171,13 +235,15 @@ export default function Wallet({ trip, onChange, onSpend, reload }) {
           {totalIn > 0 && (
             <div>
               <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-teal-500" style={{ width: `${leftPct}%` }} /></div>
-              <p className="mt-1 text-[11px] text-slate-400">總共換了 {cur} {fmtFx(totalIn)}，還剩 {Math.round(leftPct)}%</p>
+              <p className="mt-1 text-[11px] text-slate-400">
+                {w.initial_fx ? `原本有 ${cur} ${fmtFx(w.initial_fx)}＋換了 ${cur} ${fmtFx(totalIn - w.initial_fx)}` : `總共換了 ${cur} ${fmtFx(totalIn)}`}，還剩 {Math.round(leftPct)}%
+              </p>
             </div>
           )}
           <button onClick={() => onSpend(w)} disabled={!trip.event_id} className="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 active:scale-[.98] disabled:opacity-40">
             💸 用 {cur} 記一筆
           </button>
-          {w.exchanges.length > 0 && (
+          {(w.exchanges.length > 0 || w.initial_fx > 0) && (
             <div className="divide-y divide-slate-50 text-sm">
               {w.exchanges.map((e) => (
                 <div key={e.id} className="group flex items-center gap-2 py-1.5">
@@ -190,12 +256,23 @@ export default function Wallet({ trip, onChange, onSpend, reload }) {
                   <button onClick={() => removeEx(e)} className="shrink-0 px-1 text-xs text-slate-300 hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100" title="刪除">✕</button>
                 </div>
               ))}
+              {w.initial_fx > 0 && (
+                <div className="flex items-center gap-2 py-1.5">
+                  <span className="w-11 shrink-0 text-xs text-slate-400">起點</span>
+                  <span className="shrink-0 rounded bg-amber-50 px-1 text-[10px] font-bold text-amber-700">原本有</span>
+                  <button onClick={() => setModal("open")} className="min-w-0 flex-1 truncate text-left text-slate-700 hover:text-indigo-600">
+                    {cur} {fmtFx(w.initial_fx)}
+                    <span className="ml-1 text-xs text-slate-400">成本 {money(w.initial_twd)}{w.initial_fx ? ` @${fmtRate(w.initial_twd / w.initial_fx)}` : ""}・✎</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </>
       )}
 
-      {modal && <ExchangeModal trip={trip} wallet={w} dir={modal} onClose={() => setModal(null)} onDone={(t) => { onChange(t); setModal(null); }} />}
+      {modal === "open" && <OpeningModal trip={trip} wallet={w} onClose={() => setModal(null)} onDone={(t) => { onChange(t); setModal(null); }} />}
+      {(modal === "in" || modal === "out") && <ExchangeModal trip={trip} wallet={w} dir={modal} onClose={() => setModal(null)} onDone={(t) => { onChange(t); setModal(null); }} />}
     </div>
   );
 }

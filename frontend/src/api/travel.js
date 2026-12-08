@@ -82,6 +82,7 @@ export const deleteTripFile = (id) => d(client.delete(`${base()}/files/${id}`));
 // 其他畫面
 export const travelEventMap = () => d(client.get(`${base()}/event-map`));
 // 外幣錢包：換匯（direction: in）／剩的換回台幣（out）
+export const setWalletOpening = (tripId, body) => d(client.put(`${base()}/trips/${tripId}/wallet-opening`, body));
 export const exchangeFx = (tripId, body) => d(client.post(`${base()}/trips/${tripId}/exchange`, body));
 export const fxRate = (base, quote = "TWD") => d(client.get(`${base()}/fx`, { params: { base, quote } }));
 

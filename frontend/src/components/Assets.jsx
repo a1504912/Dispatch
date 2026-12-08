@@ -118,7 +118,7 @@ export default function Assets() {
   }
   // 外幣錢包：另外顯示手上還有多少外幣
   const fxLeft = (a) => {
-    let fx = 0;
+    let fx = Number(a.initial_fx) || 0;
     for (const t of txs) {
       const f = Number(t.fx_amount) || 0;
       if (!f) continue;
@@ -265,8 +265,13 @@ export default function Assets() {
                       <div key={k.id} className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-slate-50 p-2 sm:flex-nowrap sm:bg-transparent sm:p-0">
                         <span className="hidden text-slate-300 sm:inline">•</span>
                         <input defaultValue={k.name} onBlur={(e) => e.target.value.trim() && e.target.value !== k.name && saveField(k, { name: e.target.value.trim() })} className={`${field} w-full min-w-0 font-semibold sm:w-auto sm:flex-1 sm:font-normal`} />
+                        {k.currency && (
+                          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-teal-600" title="原本手上就有的外幣（旁邊的「初始」填這些當初花多少台幣）">
+                            起始 {k.currency}<input type="number" defaultValue={k.initial_fx || 0} onBlur={(e) => Number(e.target.value) !== (k.initial_fx || 0) && saveField(k, { initial_fx: Number(e.target.value) || 0 })} className="w-20 rounded-md border border-teal-200 px-1.5 py-0.5 text-xs" />
+                          </span>
+                        )}
                         <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-slate-400">
-                          初始<input type="number" defaultValue={k.initial} onBlur={(e) => Number(e.target.value) !== k.initial && saveField(k, { initial: Number(e.target.value) || 0 })} className="w-20 rounded-md border border-slate-200 px-1.5 py-0.5 text-xs" />
+                          {k.currency ? "成本" : "初始"}<input type="number" defaultValue={k.initial} onBlur={(e) => Number(e.target.value) !== k.initial && saveField(k, { initial: Number(e.target.value) || 0 })} className="w-20 rounded-md border border-slate-200 px-1.5 py-0.5 text-xs" />
                         </span>
                         <span className={`ml-auto min-w-[4rem] shrink-0 whitespace-nowrap text-right text-sm font-bold ${isExcluded(k) ? "text-slate-300" : bal(k) >= 0 ? "text-slate-700" : "text-red-500"}`}>{money(bal(k))}{mvNote(k)}</span>
                         <button

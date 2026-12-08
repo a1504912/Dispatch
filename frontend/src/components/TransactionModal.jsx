@@ -17,7 +17,7 @@ const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 
 // 外幣錢包裡還有多少外幣（看交易的 fx_amount）；台幣餘額÷這個＝手上外幣的平均成本匯率
 function fxBalanceOf(acc, txs) {
-  let fx = 0;
+  let fx = Number(acc.initial_fx) || 0; // 原本手上就有的外幣
   for (const t of txs) {
     const f = Number(t.fx_amount) || 0;
     if (!f) continue;

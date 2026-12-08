@@ -154,6 +154,8 @@ def init_db() -> None:
                     conn.execute(text("ALTER TABLE account ADD COLUMN card_due_day INTEGER NOT NULL DEFAULT 0"))
                 if "currency" not in acc_cols:
                     conn.execute(text("ALTER TABLE account ADD COLUMN currency VARCHAR NOT NULL DEFAULT ''"))
+                if "initial_fx" not in acc_cols:
+                    conn.execute(text("ALTER TABLE account ADD COLUMN initial_fx FLOAT NOT NULL DEFAULT 0"))
                 conn.commit()
 
             # 記帳新增欄位（transaction 是保留字，需加引號）

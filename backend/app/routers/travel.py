@@ -516,7 +516,7 @@ def wallet_balance(session: Session, acc: Account) -> dict:
     from sqlalchemy import or_
 
     twd = float(acc.initial or 0)
-    fx = 0.0
+    fx = float(acc.initial_fx or 0)  # 原本手上就有的外幣
     rows = session.exec(select(Transaction).where(or_(Transaction.account_id == acc.id, Transaction.to_account_id == acc.id))).all()
     for t in rows:
         a = float(t.amount or 0)
@@ -559,6 +559,7 @@ def trip_wallets(session: Session, trip: Trip, txs: list[Transaction] | None = N
         spent_here = [t for t in (txs or []) if t.account_id == acc.id and t.kind == "expense"]
         out.append({
             "id": acc.id, "name": acc.name, "emoji": acc.emoji, "currency": acc.currency, **bal,
+            "initial_fx": acc.initial_fx or 0, "initial_twd": acc.initial or 0,
             "exchanges": [{
                 "id": t.id, "date": _iso(t.date), "twd": t.amount, "fx": t.fx_amount, "note": t.note,
                 "direction": "in" if t.to_account_id == acc.id else "out",
@@ -594,6 +595,36 @@ class ExchangeIn(BaseModel):
     wallet_id: Optional[int] = None
     direction: str = "in"  # in 換外幣 / out 剩的換回台幣
     note: str = ""
+
+
+class OpeningIn(BaseModel):
+    fx: float  # 原本手上有多少外幣
+    twd: Optional[float] = None  # 這些當初大概花多少台幣換的；空＝照旅程設定的匯率估
+    wallet_id: Optional[int] = None
+
+
+@router.put("/trips/{trip_id}/wallet-opening")
+def wallet_opening(trip_id: int, d: OpeningIn, session: Session = Depends(get_session)):
+    """外幣錢包的起點：原本就有的外幣（不是這次換的）。台幣成本算進平均匯率，也算進總資產。"""
+    trip = _get_trip(session, trip_id)
+    cur = (trip.currency or "TWD").upper()
+    if cur == "TWD":
+        raise HTTPException(400, "這趟的幣別是台幣，先在「編輯旅程」設定當地幣別")
+    if d.fx < 0:
+        raise HTTPException(400, "外幣數量不能是負的")
+    twd = d.twd
+    if twd is None or twd < 0:
+        if d.fx and not trip.fx_rate:
+            raise HTTPException(400, "請填這些外幣大概值多少台幣（或先在旅程設定匯率）")
+        twd = d.fx * float(trip.fx_rate or 0)
+    wallet = session.get(Account, d.wallet_id) if d.wallet_id else _ensure_wallet(session, cur)
+    if not wallet or wallet.currency != cur:
+        raise HTTPException(400, "外幣錢包不對")
+    wallet.initial_fx = round(d.fx, 2)
+    wallet.initial = round(twd, 2)
+    session.add(wallet)
+    session.commit()
+    return _detail(session, trip)
 
 
 @router.post("/trips/{trip_id}/exchange")

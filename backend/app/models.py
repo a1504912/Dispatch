@@ -155,6 +155,8 @@ class Account(SQLModel, table=True):
     card_due_day: int = 0
     # 外幣帳戶（外幣現金錢包）：幣別代碼（MOP、JPY…）；空＝台幣。餘額照樣用台幣算，外幣數量看交易的 fx_amount
     currency: str = ""
+    # 外幣錢包的起始外幣數量（原本手上就有的）；它的台幣成本放在 initial
+    initial_fx: float = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 

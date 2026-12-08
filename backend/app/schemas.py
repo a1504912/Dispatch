@@ -92,6 +92,7 @@ class AccountCreate(SQLModel):
     card_close_day: int = Field(default=0, ge=0, le=31)
     card_due_day: int = Field(default=0, ge=0, le=31)
     currency: str = ""
+    initial_fx: float = 0
 
 
 class BudgetCreate(SQLModel):
