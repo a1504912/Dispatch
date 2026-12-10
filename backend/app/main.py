@@ -153,6 +153,9 @@ app.include_router(transactions.router)
 app.include_router(ledger_categories.router)
 app.include_router(ledger_ai.router)
 app.include_router(quick_ledger.router)
+from app.routers import tx_drafts  # noqa: E402
+
+app.include_router(tx_drafts.router)
 app.include_router(members.router)
 app.include_router(splitbills.router)
 app.include_router(accounts.router)

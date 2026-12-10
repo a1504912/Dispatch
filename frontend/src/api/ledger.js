@@ -70,3 +70,9 @@ export const dismissQuick = async (id) => client.delete(`/api/quick-ledger/entri
 // 測試用：跟手機一樣用金鑰呼叫 hook
 export const sendQuickTest = async (key, body) =>
   (await client.post("/api/quick-ledger/hook", body, { headers: { "X-Api-Key": key } })).data;
+
+// 暫存記帳：先記金額、付款方式，之後再整理存入
+export const listDrafts = async () => (await client.get("/api/tx-drafts")).data;
+export const createDraft = async (body) => (await client.post("/api/tx-drafts", body)).data;
+export const updateDraft = async (id, body) => (await client.put(`/api/tx-drafts/${id}`, body)).data;
+export const deleteDraft = async (id) => client.delete(`/api/tx-drafts/${id}`);

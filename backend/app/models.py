@@ -523,6 +523,26 @@ class PropertyFile(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+_Date = date  # 欄位名稱也叫 date，型別另外取名，免得被欄位預設值蓋掉
+
+
+class TxDraft(SQLModel, table=True):
+    """暫存的記帳：先記金額、付款方式，分類／分帳之後再整理；整理完才真的存成一筆記帳（不影響餘額、支出）。"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    kind: str = "expense"
+    amount: float = 0  # 台幣（退款是負的）
+    account_id: Optional[int] = None
+    date: Optional[_Date] = None
+    note: str = ""
+    category: str = ""
+    subcategory: str = ""
+    event_id: Optional[int] = None
+    fx_amount: Optional[float] = None
+    fx_currency: str = ""
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class QuickEntry(SQLModel, table=True):
     """手機通知自動記帳收到的一則（iPhone 捷徑：錢包感應、LINE Pay、銀行 App 通知…）。
 

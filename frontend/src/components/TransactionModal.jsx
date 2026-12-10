@@ -80,7 +80,7 @@ function computeShares(method, parts, total, inputs) {
   return out;
 }
 
-export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories, onDelete, fxHint }) {
+export default function TransactionModal({ open, initial, categories = [], txs = [], onClose, onSaved, onManageCategories, onDelete, fxHint, onDraft, draftMode }) {
   const isEdit = Boolean(initial?.id);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -301,6 +301,31 @@ export default function TransactionModal({ open, initial, categories = [], txs =
     }
   }
 
+  // 暫存：只要有金額就能先存，分類、分帳之後再整理（不會變成正式記帳）
+  const canDraft = Boolean(onDraft) && !isEdit && !isTransfer && amountOk && !saving;
+  async function handleDraft() {
+    if (!canDraft) return;
+    setSaving(true);
+    try {
+      await onDraft({
+        kind: form.kind,
+        amount: signedAmount,
+        fx_amount: fxCur ? (refund ? -fxNum : fxNum) : null,
+        fx_currency: fxCur,
+        category: form.category || "",
+        subcategory: form.subcategory || "",
+        note: form.note.trim(),
+        date: form.date || todayStr(),
+        account_id: form.account_id ?? null,
+        event_id: form.event_id ?? null,
+      });
+    } catch (e) {
+      window.alert(e?.response?.data?.detail || e.message || "暫存失敗");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleSave() {
     if (!canSave) return;
     setSaving(true);
@@ -364,7 +389,7 @@ export default function TransactionModal({ open, initial, categories = [], txs =
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
       <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-lg font-black text-slate-900">{isEdit ? "編輯記錄" : "新增記錄"}</h2>
+          <h2 className="text-lg font-black text-slate-900">{isEdit ? "編輯記錄" : draftMode ? "整理暫存" : "新增記錄"}</h2>
           <button onClick={onClose} className="rounded-md px-2 text-slate-400 hover:text-slate-600">✕</button>
         </div>
 
@@ -687,10 +712,16 @@ export default function TransactionModal({ open, initial, categories = [], txs =
           {isEdit && onDelete && (
             <button onClick={() => onDelete(initial)} className="mr-auto rounded-xl px-3 py-2 text-sm font-semibold text-rose-500 hover:bg-rose-50">🗑 刪除</button>
           )}
+          {onDraft && !isEdit && !isTransfer && (
+            <button onClick={handleDraft} disabled={!canDraft} title="先記金額和付款方式，分類／分帳之後再整理"
+              className="mr-auto rounded-xl px-3 py-2 text-sm font-bold text-amber-600 ring-1 ring-amber-200 transition hover:bg-amber-50 disabled:opacity-40">
+              📥 {draftMode ? "更新暫存" : "暫存"}
+            </button>
+          )}
           <button onClick={onClose} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">取消</button>
           <button onClick={handleSave} disabled={!canSave}
             className="rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-6 py-2 text-sm font-bold text-white shadow-md shadow-indigo-200 transition hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:shadow-none">
-            {saving ? "儲存中…" : isEdit ? "儲存" : "新增一筆"}
+            {saving ? "儲存中…" : isEdit ? "儲存" : draftMode ? "存入記帳" : "新增一筆"}
           </button>
         </div>
       </div>

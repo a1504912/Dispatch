@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { listTransactions, deleteTransaction } from "../api/ledger";
+import { listTransactions, deleteTransaction, listDrafts, createDraft, updateDraft, deleteDraft } from "../api/ledger";
 import { listLedgerCategories } from "../api/ledgerCategories";
 import { listBudgets } from "../api/budgets";
 import { listAccounts } from "../api/accounts";
@@ -111,8 +111,29 @@ export default function Ledger() {
   const [aiOpen, setAiOpen] = useState(false); // AI 記帳（截圖／打字）
   const [aiFile, setAiFile] = useState(null);
 
+  // 暫存記帳（還沒存入的）
+  const [drafts, setDrafts] = useState([]);
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [draftFrom, setDraftFrom] = useState(null); // 正在整理的那筆暫存
+  function loadDrafts() {
+    if (NO_BACKEND) return;
+    listDrafts().then(setDrafts).catch(() => setDrafts([]));
+  }
+  function organizeDraft(d) {
+    setDraftFrom(d);
+    setEditingTx({ kind: d.kind, amount: d.amount, account_id: d.account_id, account: accounts.find((a) => a.id === d.account_id)?.name || "", date: d.date, note: d.note, category: d.category, subcategory: d.subcategory, event_id: d.event_id, fx_amount: d.fx_amount, fx_currency: d.fx_currency });
+    setDraftsOpen(false);
+    setTxModalOpen(true);
+  }
+  async function removeDraft(d) {
+    if (!window.confirm(`刪除這筆暫存（${money(Math.abs(d.amount))}${d.note ? `・${d.note}` : ""}）？`)) return;
+    await deleteDraft(d.id);
+    loadDrafts();
+  }
+
   function load() {
     setLoading(true);
+    loadDrafts();
     listTransactions()
       .then(setTxs)
       .catch(() => setTxs([]))
@@ -542,6 +563,19 @@ export default function Ledger() {
         </div>
 
         {/* 分帳：還欠朋友多少（朋友先付的那份已經算進支出／預算了，這裡提醒還要付出去的錢） */}
+        {/* 暫存記帳：還沒存入的，提醒去整理 */}
+        {drafts.length > 0 && (
+          <button onClick={() => setDraftsOpen(true)}
+            className="flex w-full items-center gap-2 rounded-2xl bg-amber-50 px-3.5 py-2.5 text-left text-sm shadow-sm ring-1 ring-amber-200 transition hover:ring-amber-300">
+            <span className="text-lg">📥</span>
+            <span className="min-w-0 flex-1 truncate">
+              <span className="text-amber-800">暫存 <b>{drafts.length}</b> 筆，共 </span>
+              <b className="text-amber-900">{money(drafts.reduce((a, d) => a + (d.kind === "income" ? -d.amount : d.amount), 0))}</b>
+              <span className="text-xs text-amber-700/80">（還沒存入記帳）</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">整理</span>
+          </button>
+        )}
         {splitSum && (splitSum.i_owe > 0 || splitSum.owed_to_me > 0) && (
           <button onClick={() => setTab("split")}
             className="flex w-full items-center gap-2 rounded-2xl bg-white px-3.5 py-2.5 text-left text-sm shadow-sm ring-1 ring-slate-100 transition hover:ring-indigo-200">
@@ -751,6 +785,51 @@ export default function Ledger() {
         onOpenTx={startEdit}
       />
 
+      {draftsOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => setDraftsOpen(false)}>
+          <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl sm:pb-0" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h2 className="text-lg font-black text-slate-900">📥 暫存的記帳</h2>
+              <button onClick={() => setDraftsOpen(false)} className="rounded-md px-2 text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+              <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                暫存的還不算進餘額和支出。點「整理」補上分類、分帳、所屬行程，按「存入記帳」才會變成正式的一筆。
+              </p>
+              {drafts.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-400">沒有暫存的記帳 🎉</p>
+              ) : (
+                drafts.map((d) => {
+                  const acc = accounts.find((a) => a.id === d.account_id);
+                  return (
+                    <div key={d.id} className="flex items-center gap-2.5 rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-100">
+                      <span className="w-11 shrink-0 text-xs tabular-nums text-slate-400">{d.date ? `${Number(d.date.slice(5, 7))}/${Number(d.date.slice(8, 10))}` : ""}</span>
+                      <button onClick={() => organizeDraft(d)} className="min-w-0 flex-1 text-left">
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {d.note || d.category || (d.kind === "income" ? "收入" : "支出")}
+                          {Number(d.fx_amount) ? <span className="ml-1.5 rounded bg-teal-50 px-1 text-[10px] font-bold text-teal-700">{d.fx_currency} {Math.abs(d.fx_amount).toLocaleString()}</span> : null}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-400">
+                          {acc ? `${acc.emoji || ""} ${acc.name}` : "沒選帳戶"}{d.category ? `・${d.category}${d.subcategory ? `・${d.subcategory}` : ""}` : "・還沒分類"}
+                        </p>
+                      </button>
+                      <b className={`shrink-0 text-[15px] tabular-nums ${d.kind === "income" ? "text-emerald-600" : "text-slate-800"}`}>{d.kind === "income" ? "+" : "−"}{money(Math.abs(d.amount))}</b>
+                      <button onClick={() => organizeDraft(d)} className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-indigo-700">整理</button>
+                      <button onClick={() => removeDraft(d)} className="shrink-0 px-1 text-xs text-slate-300 hover:text-rose-500" title="刪除">✕</button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-3">
+              <button onClick={() => { setDraftsOpen(false); setEditingTx(null); setDraftFrom(null); setTxModalOpen(true); }} className="rounded-xl px-3 py-2 text-sm font-bold text-amber-600 ring-1 ring-amber-200 hover:bg-amber-50">＋ 再暫存一筆</button>
+              <div className="flex-1" />
+              <button onClick={() => setDraftsOpen(false)} className="rounded-xl px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">關閉</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <TransactionModal
         open={txModalOpen}
         initial={editingTx}
@@ -763,14 +842,29 @@ export default function Ledger() {
           setEditingTx(null);
           setLinkInvoiceId(null);
         }}
+        draftMode={Boolean(draftFrom)}
+        onDraft={NO_BACKEND || linkInvoiceId ? null : async (body) => {
+          if (draftFrom) await updateDraft(draftFrom.id, body);
+          else await createDraft(body);
+          setTxModalOpen(false);
+          setEditingTx(null);
+          setDraftFrom(null);
+          loadDrafts();
+        }}
         onClose={() => {
           setTxModalOpen(false);
           setEditingTx(null);
           setLinkInvoiceId(null);
+          setDraftFrom(null);
         }}
         onSaved={async (tx) => {
           setTxModalOpen(false);
           setEditingTx(null);
+          // 從暫存整理來的：存入記帳後把暫存刪掉
+          if (draftFrom) {
+            await deleteDraft(draftFrom.id).catch(() => {});
+            setDraftFrom(null);
+          }
           // 從發票記帳的：把發票綁到剛建立的這筆記錄
           if (linkInvoiceId && tx?.id) {
             try {
